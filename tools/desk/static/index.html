@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>拾听 · AI 英语学习中心</title>
+<link rel="icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/offline.css">
+<link rel="stylesheet" href="/static/featured.css">
+<script defer src="/static/lucide.min.js"></script>
+<script defer src="/static/offline.js"></script>
+<script defer src="/static/app.js"></script>
+<script defer src="/static/study.js"></script>
+<script defer src="/static/featured.js"></script>
+</head>
+<body>
+<aside id="sidebar"></aside>
+<div id="page">
+<header><button id="toggle" data-act="menu" aria-label="菜单"><i data-lucide="menu"></i></button>
+<label class="search"><i data-lucide="search"></i><input id="search" placeholder="搜索资料、专栏或标签" autocomplete="off"><kbd>Ctrl K</kbd></label>
+<div class="space"></div>
+<button data-act="refresh" id="refresh" title="刷新订阅"><i data-lucide="refresh-cw"></i>刷新订阅</button>
+<button class="primary" data-act="add"><i data-lucide="plus"></i>添加资料</button>
+</header>
+<main id="content"></main>
+</div>
+<dialog id="dialog"></dialog>
+<div id="toast" role="status"></div>
+</body></html>

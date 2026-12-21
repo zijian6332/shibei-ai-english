@@ -1,0 +1,24 @@
+{
+  "ai": {
+    "enabled": false,
+    "endpoint": "https://api.deepseek.com/chat/completions",
+    "model": "deepseek-flash",
+    "key_env": "DEEPSEEK_API_KEY"
+  },
+  "podcasts": [
+    {
+      "name": "Latent Space",
+      "rss": "https://podcast.latent.space/feed.xml",
+      "page": "https://latent.space/podcasts/"
+    },
+    {
+      "name": "Google DeepMind",
+      "rss": "https://feeds.simplecast.com/JT6pbPkg",
+      "page": "https://deepmind.google/the-podcast/"
+    }
+  ],
+  "paper_pdf_per_run": 1,
+  "podcast_per_run": 1,
+  "max_pdf_mb": 35,
+  "max_podcast_mb": 120
+}

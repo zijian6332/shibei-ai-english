@@ -1,0 +1,83 @@
+"""Build sentence-sized practice units without editing the original subtitles."""
+from pathlib import Path
+import hashlib,json,logging,re,threading
+import library as lib
+import clip_sync
+
+CACHE=lib.ROOT/'config/sentence-cache'
+LOCK=threading.RLock()
+ABBREV={'mr.','mrs.','ms.','dr.','prof.','st.','jr.','sr.','e.g.','i.e.','vs.','no.','fig.','u.s.','u.k.'}
+
+def endmark(word,following):
+    w=word.rstrip(')"”’\']}')
+    if not w.endswith(('.','!','?','。','！','？')):return False
+    if w.lower() in ABBREV or re.fullmatch(r'[A-Z]\.',w):return False
+    if re.fullmatch(r'(?:[A-Za-z]\.){2,}',w) and following[:1].islower():return False
+    return not (w.endswith('...') and following[:1].islower())
+
+def tokenize(cues):
+    words=[]
+    for i,(start,end,text) in enumerate(cues):
+        parts=text.split()
+        weights=[max(2,len(w.strip('.,?!:;"')))**.72 for w in parts]
+        scale=(end-start)/max(1,sum(weights))
+        for token,n in zip(parts,weights):
+            words.append([start,start+n*scale,token,i])
+            start+=n*scale
+    return words
+
+def split(cues,words):
+    starts=[0]
+    for i,(a,b,w,row) in enumerate(words[:-1]):
+        nxt=words[i+1]
+        boundary=endmark(w,nxt[2])
+        if row!=nxt[3]:
+            gap=cues[nxt[3]][0]-cues[row][1]
+            if gap>3.0 or (i-starts[-1]>=60 and gap>.35) or i-starts[-1]>=90:boundary=True
+        if boundary:starts.append(i+1)
+    starts.append(len(words))
+    return list(zip(starts,starts[1:]))
+
+def units(cues,media=None):
+    words=tokenize(cues)
+    if not words:return [],False
+    groups=split(cues,words)
+    estimate=[w[:] for w in words]
+    aligned=False
+    if media:
+        try:
+            import sentence_audio
+            work=[w[:3] for w in words]
+            aligned=sentence_audio.align(media,work)
+            if aligned:
+                for w,x in zip(words,work):w[:2]=x[:2]
+        except Exception:logging.exception('Using estimated sentence boundaries')
+    out=[]
+    for k,(a,b) in enumerate(groups):
+        left,right=words[a][0],words[b-1][1]
+        start=max(0,left-.16) if aligned else left
+        end=right+.18 if aligned else right
+        if out:
+            prev=words[a-1][1]
+            if start<out[-1][1]:
+                mid=(left+prev)/2
+                if mid<=out[-1][0]+.06 or mid>=end-.06:
+                    mid=(estimate[a-1][1]+estimate[a][0])/2
+                start=out[-1][1]=round(max(out[-1][0]+.08,mid),3)
+        text=' '.join(w[2] for w in words[a:b])
+        out.append([round(start,3),round(max(end,start+.08),3),text])
+    return out,aligned
+
+def build(item,cues):
+    if not cues:return []
+    media=Path(item['file']) if item.get('file') else None
+    stat=media.stat() if media and media.is_file() else None
+    digest=hashlib.sha256(lib.dump(['v1',cues,stat and (stat.st_size,stat.st_mtime_ns)]).encode()).hexdigest()
+    path=CACHE/(digest+'.json')
+    with LOCK:
+        if path.is_file():return json.loads(path.read_text(encoding='utf8'))['rows']
+        rows,aligned=units(cues,media)
+        if aligned:
+            CACHE.mkdir(exist_ok=True,parents=True)
+            clip_sync.save(path,lib.dump(dict(rows=rows,aligned=True)).encode('utf8'))
+        return rows

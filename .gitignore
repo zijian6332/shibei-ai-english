@@ -1,0 +1,27 @@
+# The repository lives in a personal media library. Track source files only.
+/*
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/requirements.txt
+!/*.cmd
+!/config/
+/config/*
+!/config/daily.example.json
+!/tools/
+/tools/*
+!/tools/*.py
+!/tools/*.pyw
+!/tools/*.ps1
+!/tools/desk/
+/tools/desk/*
+!/tools/desk/*.py
+!/tools/desk/*.ps1
+!/tools/desk/static/
+/tools/desk/static/*
+!/tools/desk/static/*.js
+!/tools/desk/static/*.css
+!/tools/desk/static/*.html
+!/tools/desk/static/*.svg
+!/tools/desk/static/*.ico
+!/tools/desk/static/LICENSE
