@@ -8,7 +8,7 @@ const bar=(l,r='')=>`<div class="bar">${l}${r}</div>`
 const fmt=t=>[Math.floor(t/60),Math.floor(t%60)].map(v=>String(v).padStart(2,'0')).join(':')
 const kinds=['视频','播客','博客','资讯'], levels={beginner:'入门',intermediate:'进阶',advanced:'挑战'}
 const symbols={'视频':'film','播客':'headphones','论文':'file-text','博客':'notebook-text','资讯':'newspaper'}
-const tabs={today:['house','今日学习'],daily:['sparkles','AI 前沿'],papers:['book-open-text','论文精读'],all:['library-big','资料库'],star:['star','我的收藏']}
+const tabs={today:['house','今日学习'],daily:['sparkles','AI 前沿'],review:['layers','词句复习'],papers:['book-open-text','论文精读'],all:['library-big','资料库'],star:['star','我的收藏']}
 let db,view='today',current='',filters={},timer,tick=0,lines=[],active=-1,loop=-1,scroll=0
 const byId=id=>db.items.find(x=>x.id===id)
 const group=id=>db.groups.find(x=>x.id===Number(id))
@@ -93,7 +93,7 @@ function nav(){
  $('#sidebarNav').innerHTML=Object.entries(tabs).map(([k,[i,l]])=>tab(k,l,i)).join('')+
  btn('collections','folders','','','nav collectionsButton'+(view.startsWith('g')?' active':''),'我的合集')+
  `<div class="subhead">我的合集${btn('group','plus','','','','新建合集')}</div><div class="tagList">${groupTags()}</div><div class="space"></div><div class="tools">
- <button class="nav" data-act="app" data-id="vocab" title="vocab-app" aria-label="打开 vocab-app">${icon('book-open')}<span>vocab-app</span>${icon('arrow-up-right')}</button>
+ <button class="nav" data-act="mini" title="小窗复习" aria-label="小窗复习">${icon('panel-right-open')}<span>小窗复习</span></button>
  <button class="nav" data-act="settings" title="设置" aria-label="设置">${icon('settings')}<span>设置</span></button></div>`
 }
 function settings(){
@@ -102,7 +102,11 @@ function settings(){
  btn('feeds','rss','管理订阅 · '+db.feeds.length+' 个来源'+(failed?' · '+failed+' 个异常':''))+
  btn('browse','folders','按来源与专栏浏览')+btn('refresh','refresh-cw','立即刷新订阅')+'</div>'+
  '<small>AI 前沿每天出一期英文报纸。按近 14 天公开订阅的标题、摘要、日期和来源选稿，每版最多 6 条。仅手动选择「少看这类」影响未来排版。未启用思考模式。点开文章时才获取正文。</small>'+
- '<small>单词先查本地词典。点击 AI 释义、翻译、讲解或语法分析时，才会发送相关内容。生词确认保存后会同步到 vocab-app。</small>')
+ '<details class="importDrafts"><summary>导入旧版随手记草稿</summary><p>旧版仍在运行时，用原来打开拾贝的浏览器导出，再选择备份。两个入口的草稿分别保存。已有内容不会被覆盖。</p>'+
+ btn('app','external-link','旧版 18762','draft18762','link')+btn('app','external-link','旧版 18763','draft18763','link')+
+ '<input id="importDrafts" type="file" accept=".json" multiple aria-label="选择草稿备份"><p role="status"></p></details>'+
+ '<small>拾贝 0.3.0 · 词典、复习和字幕识别在本机运行。使用 AI 释义、翻译、讲解、语法、问答或出题时会将相关文字发给已配置的模型。收录的单词和句子分别安排复习。</small>')
+ $('#importDrafts').onchange=restoreDrafts
 }
 const star=x=>btn('star','star','',x.id,'tiny '+(x.star?'star':''),x.star?'取消收藏':'收藏')
 const badge=x=>levels[x.level]?`<span class="badge ${x.level}">${levels[x.level]}</span>`:''
@@ -116,7 +120,7 @@ function playButton(x){
 function card(x){
  return `<article data-act="detail" data-id="${x.id}" tabindex="0" role="link">
  ${x.cover?`<div class="cover"><img loading="lazy" src="/cover/${x.id}" alt=""><span class="duration">${fmt(x.duration)}</span><div class="track" style="width:${x.done?100:Math.min(100,x.position*100/x.duration)}%"></div></div>`:''}
- <div class="body"><div class="meta">${icon(symbols[x.kind])}${esc(x.source)} · ${esc(x.kind)}<div class="space"></div>${x.done?'已完成':esc(x.date||'')}</div><h3>${esc(x.title)}</h3>${localBadge(x)}
+ <div class="body"><div class="meta">${icon(symbols[x.kind])}${esc(x.source)} · ${esc(x.kind)}<div class="space"></div>${x.done?'已完成':esc(x.date||'')}</div><h3>${esc(x.title)}</h3>
  <div class="row">${badge(x)}<span class="meta">${esc(x.series)}</span><div class="space"></div>${playButton(x)}${star(x)}${btn('edit','folder-plus','',x.id,'tiny','编辑与归入合集')}</div></div></article>`
 }
 function nextPick(x,home=false){
@@ -132,9 +136,7 @@ function nextPick(x,home=false){
  const label=waiting?'正在获取英文字幕和视频…':(suggestion.title?(suggestion.local?'下一条已下载 · ':'下一条 · ')+suggestion.title:'从英文视频中继续挑选')
  const next=arrived?btn('switch','play','开始学习',fresh.id,'primary'):btn('next','skip-forward',waiting?'正在准备…':preview.local?'学习下一条':'下载下一条',x.id,'soft')
  return `<div class="coach">
- <div class="row"><b>${esc(x.column||heading)}</b><small>${esc(explain)}</small><div class="space"></div>${x.kind==='视频'?btn('profile','info','为什么推荐','','link'):''}</div>
- ${x.focus?'<p>'+esc(x.focus)+'</p>':''}
- ${!home&&feedback?'<div class="row rating"><small>这条听起来</small>'+feedback+'</div>':''}
+ ${!home&&feedback?'<div class="row rating"><small>这条听起来</small>'+feedback+btn('profile','info','','','link','为什么推荐')+'</div>':''}
  ${x.done||arrived||waiting?'<div class="row upnext"><div class="space">'+esc(label)+'</div>'+next+'</div>':home?'<p>每天最多准备一条，学完后可按需加练。</p>':''}
  ${db.tasks.listen?.error?'<p class="error">'+esc(db.tasks.listen.error)+'</p>':''}
  </div>`
@@ -156,13 +158,13 @@ function home(){
  const chosen=local.find(y=>y.id===db.listen.pick.item)
  const x=chosen||local.filter(x=>!x.done&&x.position>0).sort((a,b)=>b.touched-a.touched)[0]||local.find(x=>!x.done&&x.source==='TED-Ed')||local.find(x=>!x.done)||local[0]
  const news=db.items.filter(y=>y.kind==='播客'&&!y.done).sort((a,b)=>Number(b.position>0)-Number(a.position>0)||Number(b.local)-Number(a.local)||(b.date||'').localeCompare(a.date||''))
- const hero=x?`<div class="hero">${x.cover?'<img src="/cover/'+x.id+'" alt="">':''}<span class="eyebrow">${icon('headphones')} ${x.done?'已完成':x.position?'继续学习':chosen&&db.listen.pick.day!==db.listen.today?'上次推荐':chosen&&db.listen.pick.slot?'加练推荐':'今日精听'}</span><h2>${esc(x.title)}</h2><small>${esc(x.source)}　·　${fmt(x.duration)}　·　${x.zh?'已下载 · 中英字幕':x.subtitle?'已下载 · 英文字幕':'本地视频'}</small><div>${btn('play','play',x.position&&!x.done?'从 '+fmt(x.position)+' 继续':x.done?'再听一次':'开始学习',x.id)}</div></div>`:''
- const stats=(n,l)=>'<div><strong>'+n+'</strong><small>'+l+'</small></div>'
+ const hero=x?`<div class="hero">${x.cover?'<img src="/cover/'+x.id+'" alt="">':''}<span class="eyebrow">${icon('headphones')} ${x.done?'已完成':x.position?'继续学习':chosen&&db.listen.pick.day!==db.listen.today?'上次推荐':chosen&&db.listen.pick.slot?'加练推荐':'今日精听'}</span><h2>${esc(x.title)}</h2><small>${esc(x.source)}　·　${fmt(x.duration)}　·　${x.zh?'中英字幕':x.subtitle?'英文字幕':'本地视频'}</small><div>${btn('play','play',x.position&&!x.done?'从 '+fmt(x.position)+' 继续':x.done?'再听一次':'开始学习',x.id)}</div></div>`:''
  content.innerHTML=bar('<h1>今日学习</h1>','<span class="date">'+new Date().toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'})+'</span>')+
- `<div class="home"><div>${hero}${chosen?nextPick(x,true):''}<div class="section">${bar('<h2>本地视频</h2>',btn('local','arrow-right','查看全部','','link'))}</div><div class="grid">${local.filter(y=>y!==x).sort((a,b)=>Number(a.done)-Number(b.done)||b.touched-a.touched||String(b.date||'').localeCompare(a.date||'')).slice(0,4).map(card).join('')}</div></div>
- <div><div class="panel"><div class="row"><span class="glyph">${icon('book-open')}</span><h2>学习进度</h2></div><div class="stats">${stats(db.words.length,'已收生词')+stats(db.items.filter(y=>y.position&&!y.done).length,'学习中')+stats(db.items.filter(y=>y.done).length,'已完成')}</div>${btn('app','arrow-up-right','去 vocab-app 复习','vocab','soft wide')}</div>
+ `<div class="home"><div>${hero}${chosen&&(x.done||running('listen'))?nextPick(x,true):''}<div class="section">${bar('<h2>本地视频</h2>',btn('local','arrow-right','查看全部','','link'))}</div><div class="grid">${local.filter(y=>y!==x).sort((a,b)=>Number(a.done)-Number(b.done)||b.touched-a.touched||String(b.date||'').localeCompare(a.date||'')).slice(0,4).map(card).join('')}</div></div>
+ <div><div class="panel" id="homeReview"></div>
  <div class="panel">${bar('<div class="row"><span class="glyph purple">'+icon('sparkles')+'</span><h2>播客收听</h2></div>',btn('podcasts','chevron-right','全部','','link'))}
  ${news.slice(0,3).map(y=>`<button class="news" data-act="detail" data-id="${y.id}"><span class="meta">${esc(y.source)} · ${esc(y.kind)}</span><h3>${esc(y.title)}</h3><p>${esc(y.date)} · ${y.local?(y.position?'继续收听':'本地可播'):'按需下载'}</p></button>`).join('')||'暂无未听播客'}</div></div></div>`
+ mountReview($('#homeReview'),'home')
 }
 const opts=(arr,v)=>arr.map(t=>`<option value="${esc(t)}" ${t===v?'selected':''}>${esc(t)}</option>`).join('')
 function libraryRow(x){
@@ -187,7 +189,7 @@ function listing(){
  '<div class="row libPills">'+(g?'':pills)+(scope?btn('reset','x',scope,'','soft'):'')+'<div class="space"></div><small>'+found.length+' 条</small></div>'+
  '<div class="shelf">'+(found.map(libraryRow).join('')||'<div class="blank">'+(g?'在资料旁点击文件夹图标，即可加入合集。':view==='star'?'点击资料旁的星标即可收藏。':'暂无匹配资料')+'</div>')+'</div>'
 }
-function render(){nav();if(view==='papers'){paperShelf();icons();return}if(view==='daily')dailyStory();else if(view==='today')home();else listing();downloadStatus();icons()}
+function render(){nav();if(view==='review'){mountReview(content,location.hash==='#mini'?'mini':'main');return}if(view==='papers'){paperShelf();icons();return}if(view==='daily')dailyStory(filters.origin);else if(view==='today')home();else listing();downloadStatus();icons()}
 function downloadStatus(){
  $('#queue')?.remove()
  if(current)return
@@ -199,7 +201,7 @@ function downloadStatus(){
  if(busy||errors.length||view==='all')content.prepend(box)
 }
 function leave(){playWhenReady='';resetLesson();const p=$('#player');if(p){p.onpause=p.ontimeupdate=p.onended=null;p.pause();persist(p)}current='';active=loop=-1;lines=[]}
-function go(v,f={}){leave();filters=f;search.value='';search.placeholder=v==='papers'?'搜索已导入的论文':'搜索资料、专栏或标签';view=v;closeDrawer();render();window.scrollTo(0,0)}
+function go(v,f={}){leave();if(location.hash&&location.hash!=="#mini")history.replaceState(null,"",location.pathname);filters=f;search.value='';search.placeholder=v==='papers'?'搜索已导入的论文':'搜索资料、专栏或标签';view=v;closeDrawer();render();window.scrollTo(0,0)}
 
 function modal(title,body,submit,fn){
  dialog.innerHTML=bar('<h2>'+esc(title)+'</h2>',btn('close','x','','','tiny','关闭'))+'<form>'+body+'<div id="err" class="error"></div>'+(submit?'<div class="actions row">'+btn('close','','取消')+'<button class="primary" type="submit">'+esc(submit)+'</button></div>':'')+'</form>'
@@ -336,21 +338,33 @@ function downloadBtn(x){
  if(!['视频','播客'].includes(x.kind))return ''
  return btn('listenNow','download',running(x.id)?'下载中…':db.tasks[x.id]?.error?'重试并播放':'下载并播放',x.id,'soft')+'<span class="error">'+esc(db.tasks[x.id]?.error)+'</span>'
 }
+function asrBar(x){
+ if(!x.local||!playable(x)||x.subtitle&&!x.auto_sub)return ''
+ const task=db.tasks['asr:'+x.id]
+ if(task?.running)return '<small>正在本机识别英文，完成后将自动载入字幕…</small>'
+ if(x.auto_sub&&!x.excerpt_minutes)return '<small>本机自动字幕 · 可能有识别误差</small>'
+ const long=x.duration>300
+ return '<div class="row controls"><small>'+(x.excerpt_minutes?'自动字幕 · 前 5 分钟':'无英文字幕')+'</small>'+
+ (!x.subtitle?btn('asr','captions',long?'识别前 5 分钟':'本机生成英文字幕',x.id,'soft'):'')+
+ (long?btn('asrFull','file-audio','识别全片',x.id,'outline'):'')+'<small class="error">'+esc(task?.error)+'</small></div>'
+}
 async function detail(x,play,from=null){
  resetLesson()
  scroll=window.scrollY;current=x.id;active=loop=-1;lines=[]
  const media=x.kind==='视频'?'video':'audio'
  const video=x.local?`<${media} id="player" controls controlslist="nofullscreen" preload="metadata" aria-keyshortcuts="Space ArrowLeft ArrowRight" title="空格 暂停或继续 · ← 回退 5 秒 · → 快进 5 秒" src="/media/${x.id}"></${media}>`:''
  const transcript=x.subtitle?`<div class="panel">${bar('<h2>英文字幕</h2>','<small>点时间跳转 · 点词查询</small>')}<div class="transcript" id="cues"></div></div>`:''
- content.innerHTML=bar(btn('back','arrow-left','返回'),'<div class="row">'+star(x)+btn('edit','folder-plus','编辑与合集',x.id,'outline')+btn('done','check',x.done?'已完成':'标为完成',x.id,'soft')+'</div>')+
+ content.innerHTML=bar(btn('back','arrow-left','返回'),'<div class="row">'+(x.subtitle||x.sourcefile?btn('quiz','list-checks',playable(x)?'听力理解':'阅读理解',x.id,'soft'):'')+star(x)+btn('edit','folder-plus','编辑与合集',x.id,'outline')+btn('done','check',x.done?'已完成':'标为完成',x.id,'soft')+'</div>')+
  `<div class="study ${transcript?'':'solo'}"><div><div class="meta" id="meta">${esc(meta(x))}</div><h1 id="title">${esc(x.title)}</h1><div id="offlineStatus" class="row">${localBadge(x)}${x.ready?btn("file","folder-open","定位文件",x.id,"link"):""}</div>${stage(x,video)}
- ${x.subtitle?`${studyBar()}`:x.local?'<small>未找到对应字幕，播放器菜单可调整速度。</small>':''}
- ${playable(x)&&x.local?'<div id="coach">'+nextPick(x)+'</div>':''}
+ <div id="asrStatus">${asrBar(x)}</div>${x.subtitle?studyBar():''}
+ ${playable(x)&&x.local&&x.kind==='视频'?'<div id="coach">'+nextPick(x)+'</div>':''}
  <div class="row controls">${!x.subtitle&&(x.summary||x.intro)?btn('explain','sparkles','AI 讲解','','soft'):''}${x.url?btn('open','external-link','打开原文',x.id,'outline'):''}${printButton(x)}<span class="row" id="download">${downloadBtn(x)}</span>${x.arxiv?btn('zotero','library','转入 Zotero',x.id,'primary'):''}</div>
  ${x.reason||x.intro?`<div class="panel"><h2>学习导读</h2><p class="prose">${esc(x.reason)}</p><p class="prose">${terms(x.intro||'')}</p>${(x.words||[]).map(w=>'<p>'+terms(w.word)+'　'+esc(w.meaning_zh)+'</p>').join('')}</div>`:''}
  ${x.summary?'<div class="panel"><h2>内容摘要</h2><p class="prose">'+terms(x.summary)+'</p></div>':''}</div>
  <div>${transcript}${noteBox()}</div></div>`
  window.scrollTo(0,0);icons()
+ shibeiStudyText($('#title'),{id:x.id,locator:{unit:'title'}})
+ for(const row of content.querySelectorAll('.prose'))shibeiStudyText(row,{id:x.id})
  $('#note').oninput=e=>localStorage.setItem(draft(),e.target.value)
  $('#kind').value=localStorage.getItem('kind:'+current)||'学习记录'
  $('#kind').onchange=e=>localStorage.setItem('kind:'+current,e.target.value)
@@ -423,6 +437,19 @@ async function act(el){
  break
  case 'go':if(dialog.contains(el))dialog.close();go(id);break
  case 'settings':settings();break
+ case 'mini':desktopAction('mini');break
+ case 'asr':case 'asrFull':
+ el.disabled=true
+ try{
+  await api('transcribe',{id,full:a==='asrFull'});await load()
+  if(current===id){
+   if(!running('asr:'+id)&&byId(id).subtitle)await detail(byId(id),!p.paused,p.currentTime)
+   else $('#asrStatus').innerHTML=asrBar(byId(id))
+  }
+  icons()
+ }finally{el.disabled=false}
+ break
+ case 'quiz':p?.pause();openQuiz({id:x.id,title:x.title,kind:x.kind});break
  case 'filter':delete filters.local;filters.mode=id;listing();icons();break
  case 'podcasts':go('all',{mode:'播客'});break
  case 'listenNow':{
@@ -566,7 +593,7 @@ document.addEventListener('keydown',e=>{
 })
 search.oninput=()=>{if(view==='papers'){paperShelf();return}leave();filters={};view='all';render()}
 document.addEventListener('change',e=>{if(e.target.dataset.filter){filters[e.target.dataset.filter]=e.target.value;listing();icons()}})
-window.addEventListener('pagehide',()=>{if($('#player'))persist($('#player'))})
+for(const event of ['pagehide','shibei:hide'])window.addEventListener(event,()=>{stopVoice();if($('#player'))persist($('#player'))})
 async function poll(){
  if(!db)return
  const waiting=Object.keys(db.tasks).filter(running)
@@ -577,14 +604,21 @@ async function poll(){
  if(!document.querySelector('dialog[open],.scPopup'))toast(error||(db.feeds.some(f=>f.error)?'部分订阅更新失败，详见管理订阅':'更新完成'))
  if(current){
  const x=byId(current)
+ if(done.includes('asr:'+current)){
+  const p=$('#player')
+  if(!db.tasks['asr:'+current]?.error&&x.subtitle&&p){
+   const pos=p.currentTime,play=!p.paused;p.pause()
+   await detail(x,play,pos)
+  }else if($('#asrStatus'))$('#asrStatus').innerHTML=asrBar(x)
+ }
  if(done.includes('listen')||done.includes('buffer'))repaintCoach()
  if($('#offlineStatus'))$('#offlineStatus').innerHTML=localBadge(x)
  if(done.includes(current)&&x.local&&!$('#player')){const play=playWhenReady===current;playWhenReady='';await detail(x,play)}
  else if($('#download')){$('#download').innerHTML=downloadBtn(x);icons()}
- }else if(view!=='papers'&&!document.querySelector('dialog[open],.scPopup')&&view!=='daily')render()
+ }else if(view!=='review'&&view!=='papers'&&!document.querySelector('dialog[open],.scPopup')&&view!=='daily')render()
 }
 setInterval(()=>poll().catch(e=>toast(e.message)),2200)
-window.addEventListener('focus',async()=>{if(db&&!dialog.open&&!current&&view==='today'&&!Object.keys(db.tasks).some(running)){await load();if(!current)render()}})
+window.addEventListener('focus',async()=>{if(db&&!dialog.open&&!current&&view==='today'&&!Object.keys(db.tasks).some(running)){await refreshVisible()}})
 async function refreshVisible(){
  const here=view
  if(!['today','daily','all'].includes(here)||current||dialog.open||document.hidden||!db||Object.keys(db.tasks).some(running))return
@@ -598,18 +632,10 @@ async function refreshVisible(){
 }
 setInterval(()=>refreshVisible().catch(()=>{}),60000)
 async function startDesk(){
- // A previously launched desktop server can still be serving the updated
- // static files. Never pair it with the new card payloads.
- if(location.hostname==='127.0.0.1'&&location.port==='18762'){
-  const response=await fetch('/ping',{cache:'no-store'})
-  if(!response.headers.has('X-Shibei-Cards')&&await response.text()==='shiting-local-v1'){
-   location.replace('http://127.0.0.1:18763/'+location.hash)
-   return
-  }
- }
  await load()
- if(location.hash==='#papers')go('papers')
- else if(location.hash==='#daily')go('daily')
- else render()
+ window.addEventListener('hashchange',()=>desktopRoute().catch(e=>toast(e.message)))
+ await desktopRoute()
 }
-startDesk().catch(e=>toast(e.message))
+window.addEventListener('DOMContentLoaded',()=>startDesk().catch(e=>{
+ content.textContent='拾贝启动失败。'+e.message
+}))

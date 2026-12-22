@@ -1,0 +1,70 @@
+#shibeiQuiz{--q-ok:#12674f;--q-bad:#a23930;max-width:min(1260px,96vw);width:96vw;height:min(815px,92vh);max-height:94vh;padding:0;overflow:hidden;background:#f6f8fd}
+#shibeiQuiz[open]{display:flex;flex-direction:column}
+.qTop,.qTop strong,.qType,.qBar,.qSteps,.qChoices,.qWait{display:flex;align-items:center;gap:9px}
+.qTop{padding:10px 18px 10px 24px;background:white;border-bottom:1px solid var(--border)}
+.qTop strong{font-size:17px;margin-right:auto}
+.qTop strong svg,.qType,.qTime{color:var(--blue)}
+.qHint,.qBar small,.qSteps small,.qNotice,.qPage{font-size:13px;color:var(--muted)}
+.qColumns{flex:1;min-height:0;padding:16px;display:grid;grid-template-columns:minmax(0,1.04fr) minmax(0,1fr);gap:15px;grid-template-rows:minmax(0,1fr)}
+.qMaterial,.qPractice{padding:clamp(16px,2.1vw,30px);overflow:auto;overscroll-behavior:contain;background:white;border:1px solid var(--border);border-radius:14px;overflow-wrap:anywhere}
+.qMaterial h2{font-size:21px;line-height:1.38;margin:7px 0 17px}
+.qMaterial video{margin-bottom:12px;max-height:35vh}
+.qMaterial audio{margin:0 0 12px}
+.qMediaError{font-size:13px;color:var(--q-bad)}
+.qType{font-size:13px;font-weight:600}
+.qPage{margin-block:17px 6px}
+.qOriginal,.qProof p{font:17px/1.75 "Segoe UI",sans-serif;text-wrap:pretty}
+.qOriginal p{margin:0 0 15px}
+.qOriginal .qHeadline{display:block;font-weight:650;line-height:1.45;margin-bottom:5px}
+.qProof:not(:empty),.qReason{background:#f4f7ff;border:1px solid #e0e8ff;padding:13px 16px;border-radius:12px;margin-top:18px}
+.qProof p,.qReason p{margin-top:7px}
+.qOriginal,.qBar+.qOriginal{margin-top:17px}
+.qOriginal .qMarked{background:#ffedb3;color:#49330b;border-radius:3px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.qTime{font-size:13px;font-variant-numeric:tabular-nums;padding:3px 7px 3px 0;margin-right:4px}
+.qBar{justify-content:space-between;flex-wrap:wrap}
+.qPractice h2{font-size:20px;letter-spacing:0}
+.qPractice h3{font-size:15px;margin:28px 0 10px}
+.qChoices{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px}
+.qChoices button,.qSteps button{background:#f8f9fc;border:1px solid var(--border);padding:9px 0}
+.qChoices button:hover,.qChoices button[aria-pressed="true"],.qSteps button.filled,.qOption.filled{background:var(--pale);color:var(--blue);border-color:#bcccf7}
+.qChoices button[aria-pressed="true"]{border-color:var(--blue);font-weight:650}
+.qChoices+.qHint{margin-top:9px}
+.qNotice{margin:30px 0 13px;line-height:1.8}
+.qStart{width:100%;min-height:44px}
+.qSteps{margin:16px 0 19px;flex-wrap:wrap;gap:6px}
+.qSteps button{min-width:34px;padding:5px 9px}
+.qSteps button[aria-pressed="true"]{box-shadow:inset 0 0 0 1px var(--blue);border-color:var(--blue);font-weight:650}
+.qSteps small{margin-left:auto}
+.qStem{font-size:19px;font-weight:600;line-height:1.52;margin-bottom:17px}
+.qStudy{user-select:text;cursor:text;white-space:normal}
+.qAnswers{display:grid;gap:10px}
+.qOption{display:flex;gap:12px;align-items:center;padding:11px 14px;border:1px solid var(--border);border-radius:11px;font-size:16px;line-height:1.5}
+.qOption small{flex:none;font-size:12px;color:inherit;margin-left:auto}
+.qLetter{display:grid;place-items:center;border-radius:50%;padding:0;flex:none;width:32px;height:32px;font:600 14px "Segoe UI",sans-serif;border:1px solid #d2dbed;color:#3f5382;background:#f9fbff}
+.qLetter:hover,.qLetter[aria-pressed="true"]{background:var(--blue);color:white;border-color:var(--blue)}
+.qOption.ok,.qSteps .ok{color:var(--q-ok);background:#f0fbf6;border-color:#a4dfc8}
+.qOption.bad,.qSteps .bad{color:var(--q-bad);background:#fff5f2;border-color:#efc4bc}
+.qOption.ok .qLetter,.qOption.bad .qLetter{color:inherit;border-color:currentColor}
+.qReason{line-height:1.75}
+.qReason .ok{color:var(--q-ok)}
+.qReason .bad{color:var(--q-bad)}
+.qFooter{margin-top:20px}
+.qWait{justify-content:center;min-height:220px;flex-direction:column;color:var(--muted)}
+.qWait p{color:var(--q-bad)}
+.qWait svg{animation:qSpin 1.5s linear infinite}
+@keyframes qSpin{to{transform:rotate(360deg)}}
+@media(max-width:940px){
+ .qColumns{padding:9px;gap:9px}
+ .qOption{font-size:15px;gap:8px;padding:8px 10px}
+ .qSteps button{padding:5px 6px;min-width:30px}
+}
+@media(max-width:760px){
+ .qColumns{display:flex;flex-direction:column;overflow:auto;overscroll-behavior:contain}
+ .qMaterial,.qPractice{flex:none}
+ .qMaterial{max-height:42vh;overscroll-behavior:auto}
+ .qPractice{overflow:visible}
+ .qTop{padding:8px 10px 8px 16px}
+ .qTop strong{font-size:15px}
+ .qTop .qHint{font-size:11px}
+ .qStem,.qMaterial h2{font-size:17px}
+}

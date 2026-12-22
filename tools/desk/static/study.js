@@ -107,13 +107,14 @@ function drillLine(p,i){
  $('[data-act=loop]').disabled=true
  if(recordURL)URL.revokeObjectURL(recordURL);recordURL=''
  $('#shadow').innerHTML='<div class="practice"><div class="row"><b>跟读练习 · '+fmt(lines[i][0])+'</b><span class="badge">句末自动暂停</span><div class="space"></div>'+btn('endShadow','x','','','tiny','结束跟读')+'</div><p>'+esc(lines[i][2])+'</p><div class="row">'+btn('listenOne','play','听原声','','outline')+btn('record','mic','录音','','primary')+btn('takeNext','skip-forward','下一句')+'</div><small id="shadowHint">按空格播放本句。点击录音时才申请麦克风，录音仅在本页临时回放。</small><div id="recording"></div></div>'
+ shibeiStudyText($('#shadow p'),{id:current,start:lines[i][0],locator:{unit:'sentence',index:i}})
  $('#shadow [data-act=takeNext]').insertAdjacentHTML('afterend',btn('grammar','book-open','语法分析',i,'outline'))
  icons()
 }
 function videoOptions(i){
  if(!lines[i])return {}
  const id=current
- return {index:i,
+ return {index:i,start:lines[i][0],locator:{unit:'sentence',index:i},
   analyze:(mode,cache_only,upgrade)=>api('lesson',{upgrade,id,index:i,mode,unit:'sentence',single:true,cache_only}),
   onPlay(practice){
    StudyCards.close()

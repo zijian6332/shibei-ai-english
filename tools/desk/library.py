@@ -20,11 +20,11 @@ import requests
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE.parent))
-DB = ROOT / "config/desk.sqlite"
+DB = Path(os.getenv("SHIBEI_LIBRARY_DB", ROOT / "config/desk.sqlite"))
 MEDIA = ROOT / "01_入门视频"
 FRONT = ROOT / "02_前沿资讯"
 FF = HERE.parent / "bin/ffmpeg.exe"
-PYTHON = HERE.parent / ".venv/Scripts/python.exe"
+PYTHON = Path(sys.executable).with_name("python.exe")
 VIDEO = {".mp4", ".webm", ".mov", ".m4v"}
 AUDIO = {".mp3", ".wav", ".ogg", ".m4a", ".flac"}
 SEEDS = [

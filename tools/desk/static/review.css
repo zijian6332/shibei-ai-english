@@ -1,0 +1,71 @@
+.rv{min-width:0;overflow-wrap:anywhere;--muted:#62708a}
+.rv .bar{align-items:center}
+.rv-main .rvCard{max-width:910px;background:white;border:1px solid var(--border);border-radius:20px;margin:24px auto;padding:24px 30px 38px}
+.rvTop,.rvSettings,.rvControls,.rvTabs{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.rvTop{justify-content:space-between}
+.rvTabs{border-radius:10px;padding:3px;background:#f1f4fa;gap:0}
+.rvTabs button{padding:5px 15px;color:var(--muted)}
+.rvTabs .on{background:white;font-weight:600;color:var(--blue);box-shadow:0 1px 4px #20346020;border-radius:7px}
+.rvSettings{margin-left:auto}
+.rvSettings select,.rvSettings button{max-width:215px;overflow:hidden;text-overflow:ellipsis;padding:7px 10px;font-size:13px}
+.rvInfo{font-size:13px;color:var(--muted);padding:14px 0;border-bottom:1px solid var(--border)}
+.rvQuestion{margin:0 auto;text-align:center;padding-top:20px;max-width:670px}
+.rvQuestion h2{margin:10px 0 20px}
+.rv-main .rvQuestion{padding-top:42px;min-height:325px}
+.rvWord{font-size:clamp(29px,3.2vw,43px);font-weight:640;line-height:1.25;letter-spacing:-.02em;overflow-wrap:anywhere;text-align:center;margin-top:10px}
+.rvIPA{font-family:"Segoe UI",sans-serif;font-size:17px;margin:6px 0 22px;color:var(--muted)}
+.rvMeaning{font-size:17px;white-space:pre-line;margin:12px 0;color:#283955}
+.rvText{text-align:left;line-height:1.8;font-size:17px;margin:10px auto;color:#374763}
+.rvContext{background:#f7f9fd;border-radius:12px;padding:10px 14px;margin:15px 0;text-align:left}
+.rvContext .rvText{margin:0}
+.rvSource{color:var(--blue);font-size:13px;max-width:100%;white-space:normal;line-height:1.5;text-align:left}
+.rvSource svg{flex-shrink:0}
+.rvControls{justify-content:center;margin:16px 0 6px}
+.rvControls button{min-width:75px}
+.rvChoices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:18px}
+.rvChoices .outline{white-space:normal;line-height:1.5;min-height:50px;text-align:left;justify-content:flex-start;overflow-wrap:anywhere}
+.rvChoices .link{grid-column:1/-1;justify-self:center}
+.rvResult,.rvHelp{display:block;color:var(--muted);margin-top:14px}
+.rvError{color:#b04a34;text-align:center}
+.rvError:not(:empty){padding-top:14px}
+.rvAgain{color:#ab4538;background:#fff1ec}
+.rvEmpty{display:grid;gap:8px;justify-items:center;padding:15px 0}
+.rvEmpty svg{color:#268369;width:28px;height:28px}
+.rvWide{min-width:min(250px,95%)}
+.rvSentence{font:21px/1.85 "Segoe UI",sans-serif;text-align:left;margin:0 -3px 16px}
+.rvSentence button{display:inline;user-select:text;padding:3px 6px;white-space:normal;line-height:1.6;border-radius:7px;margin:2px 0;border-bottom:2px solid #dce4f1;text-align:left;transition:opacity .15s}
+.rvSentence .focus{color:#244cc9;background:#e7edff;border-color:#758cee}
+.rvSentence .correct{background:#dff6ed;color:#116c50;border-color:#35ae80}
+.rvSentence .incorrect{background:#fff0e8;color:#a54923;border-color:#e99462}
+.rvSentence .faded{opacity:.24}
+.rvHint,.rvWhy{margin:15px 0 10px;padding:13px 17px;background:#f2f5ff;color:#2f4c80;border-radius:12px;text-align:left;font-size:15px;line-height:1.7}
+.rv details,.rv details summary,#rvList summary{cursor:pointer;color:var(--muted)}
+#rvFilter{width:100%;min-width:80px;flex:1;padding:10px}
+#rvList{max-height:55vh;overflow:auto;margin:10px 0}
+#rvList>button,#rvList>details{display:block;padding:11px;text-align:left;white-space:normal;width:100%;border-bottom:1px solid var(--border)}
+#rvList>small{display:block;padding:4px 10px}
+.rv-home .bar{margin-bottom:14px}
+.rv:not(.rv-main) .rvTabs button{padding:4px 12px}
+.rv:not(.rv-main) .rvInfo{font-size:12px;padding:9px 0}
+.rv:not(.rv-main) .rvWord{font-size:27px;margin-top:0}
+.rv:not(.rv-main) .rvIPA{font-size:15px;margin:4px 0 14px}
+.rv:not(.rv-main) .rvQuestion{padding-top:14px}
+.rv:not(.rv-main) .rvQuestion h2{font-size:16px;margin:2px 0 9px}
+.rv:not(.rv-main) .rvSentence,.rv:not(.rv-main) .rvText{font-size:16px}
+.rv:not(.rv-main) .rvControls{gap:5px;margin:12px 0 0}
+.rv:not(.rv-main) .rvControls button{min-width:0;font-size:13px;padding:7px 9px}
+.rv:not(.rv-main) .rvChoices{grid-template-columns:1fr;gap:6px}
+.rv:not(.rv-main) .rvChoices .outline{min-height:36px;padding:6px 10px}
+.rv:not(.rv-main) .rvMeaning{font-size:15px}
+body.miniWindow{background:white;min-width:0}
+.miniWindow #sidebar,.miniWindow #page>header{display:none!important}
+.miniWindow #page{margin:0}
+.miniWindow #content{padding:12px 14px;margin:0;min-width:0}
+.miniWindow .scPopup{width:calc(100vw - 20px);min-width:0}
+.learnText,.learnText .readWord{user-select:text;cursor:text}
+.learnText .readWord:hover{background:#e3eaff;color:#1f49c5;cursor:pointer}
+.originLine{background:#fff1bc;border-radius:4px}
+.importDrafts{margin:12px 0;color:var(--muted)}
+.importDrafts summary{cursor:pointer}
+.scPlay button[data-card-action=collect]{color:var(--blue);margin-left:auto}
+@media(max-width:750px){.rv-main .rvCard{padding:12px 14px 20px}.rvSettings{order:3;width:100%}.rvChoices{grid-template-columns:1fr}.rvSentence{font-size:18px}}

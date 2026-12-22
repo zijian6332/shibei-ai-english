@@ -90,7 +90,7 @@ function pickPaper(){
  query.focus();refresh()
 }
 
-async function openPaper(id){
+async function openPaper(id,origin=null){
  const ticket=++shelfRequest
  const info=await paperAPI('info',{id})
  if(ticket!==shelfRequest||view!=='papers')return
@@ -102,7 +102,7 @@ async function openPaper(id){
   '<strong title="'+esc(info.title)+'">'+esc(info.title)+'</strong><div class="pages">'+tool('prev','chevron-left','','上一页')+
   '<input aria-label="页码" inputmode="numeric"> / '+info.pages+tool('next','chevron-right','','下一页')+'</div>'+
   tool('minus','minus','','缩小')+tool('fit','','适宽')+tool('plus','plus','','放大')+
-  tool('ocr','scan-text','识别文字','英文 OCR · 文字缺失或选词错位时使用')+'</div>'+
+  tool('ocr','scan-text','识别文字','英文 OCR · 文字缺失或选词错位时使用')+tool('quiz','list-checks','阅读理解')+'</div>'+
   '<div class="paperDesk"><div class="pdfViewport"><div class="pdfCanvas"></div></div>'+
   '<section class="paperSide"><div class="paperTabs">'+tool('outline','list-tree','阅读路线')+tool('chat','messages-square','论文问答')+'</div>'+
   '<div class="paperScroll"><div id="paperOutline">正在识别章节…</div><div id="paperTurns" hidden></div></div>'+
@@ -127,7 +127,7 @@ async function openPaper(id){
  const form=find('#paperCompose form'),question=form.querySelector('textarea')
  const tip=find('.pdfTip span'),status=find('.paperError')
  const history=info.history
- let page=info.page,zoom=1,words=[],sections=[],currentTab='outline',loadSeq=0,drag=null,isOCR=false
+ let page=origin?.page||info.page,zoom=1,words=[],sections=[],currentTab='outline',loadSeq=0,drag=null,isOCR=false
  function tab(name){
   currentTab=name
   outline.hidden=name!=='outline';turns.hidden=!outline.hidden
@@ -268,6 +268,7 @@ async function openPaper(id){
   const n=page
   controller=StudyCards.mount(host,{
    kind:word?'word':'sentence',id,page:n,raw:word?text:'',text:word?context:text,occurrence:occurrence||1,
+   locator:{unit:'paper',from:choice.anchor?.[0]?.dataset.w,to:choice.anchor?.at(-1)?.dataset.w,quote:text,ocr:isOCR},
    onClose:closeSelection,onAsk:openQuery,onResize:place,autoAnalyze,
    onSentence:whole?()=>showSelection({...whole,back:choice},true):undefined,
    onBack:back?()=>showSelection(back):undefined,
@@ -349,6 +350,11 @@ async function openPaper(id){
  function highlightEvidence(ev){
   const norm=t=>t.normalize('NFKC').toLowerCase().replace(/[\s\u00ad‐‑-]/g,'')
   const target=norm(ev.quote)
+  if(ev.from!=null&&words[ev.from]&&words[ev.to]&&norm(joined(+ev.from,+ev.to))===target){
+   mark(+ev.from,+ev.to)
+   words[ev.from].node.scrollIntoView({block:'center',inline:'nearest'})
+   return
+  }
   let text='',indices=[]
   for(const [i,w] of words.entries()){
    const t=norm(w.text)
@@ -356,7 +362,7 @@ async function openPaper(id){
    for(let j=0;j<t.length;j++)indices.push(i)
   }
   const at=text.indexOf(target)
-  if(at<0||!target){status.textContent='已回到引用页，未精确定位。原文片段为 “'+ev.quote+'”';return}
+  if(at<0||!target||text.indexOf(target,at+1)>=0){status.textContent='已回到引用页，未精确定位。原文片段为 “'+ev.quote+'”';return}
   mark(indices[at],indices[at+target.length-1])
   words[indices[at]].node.scrollIntoView({block:'center',inline:'nearest'})
  }
@@ -519,6 +525,7 @@ async function openPaper(id){
    case 'back':clearQuote();placement.disconnect();go('papers');break
    case 'outline':case 'chat':tab(act);break
    case 'prev':goto(page-1);break
+   case 'quiz':window.openQuiz({id,title:info.title,kind:'论文',page});break
    case 'next':goto(page+1);break
    case 'minus':resize(zoom-.15);break
    case 'plus':resize(zoom+.15);break
@@ -538,7 +545,7 @@ async function openPaper(id){
   if(e.key==='ArrowLeft')goto(page-1)
  }
  showHistory();tab('outline')
- goto(page)
+ await goto(page,{mode:origin?.locator?.ocr?'ocr':'auto',ev:origin?.text&&origin.page?{quote:origin.text,...origin.locator}:null})
  try{
   sections=(await paperAPI('outline',{id})).items
   if(book.isConnected)showOutline()

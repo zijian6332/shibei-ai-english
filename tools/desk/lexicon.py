@@ -2,6 +2,8 @@
 from functools import lru_cache
 import json
 import re
+import os
+from pathlib import Path
 
 import library as lib
 import clip_sync
@@ -44,7 +46,8 @@ def _personal(forms):
 def lookup(word, text='', occurrence=1, *, exact=False):
     word=word.strip().strip("’'")
     key=word.casefold()
-    bank=_bank(clip_sync.APP.parent/'_internal/data/bank.json')
+    data=Path(os.getenv('SHIBEI_VOCAB_DATA',lib.HERE.parent/'desktop/bin/data'))
+    bank=_bank(data/'bank.json' if (data/'bank.json').exists() else clip_sync.APP.parent/'_internal/data/bank.json')
     lemma=word if exact else base_form(word,text,occurrence,positions=bank.get(key,{}).get('pos') or ())
     forms=list(dict.fromkeys([lemma.casefold(),key]))
     personal={} if forms[0] in bank else _personal(forms)

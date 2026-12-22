@@ -15,8 +15,8 @@ CLIP = Path(os.environ["LOCALAPPDATA"]) / "LinguaClip/linguaclip.exe"
 PROFILE = Path(os.environ["LOCALAPPDATA"]) / "com.linguaclip.app/EBWebView/Default/IndexedDB"
 DATABASE = PROFILE / "http_tauri.localhost_0.indexeddb.leveldb"
 APP = Path(r"D:\personal_project\doing\vocab-app\本机数据\Windows-1.5.0\VocabApp.exe")
-BOOK = APP.parent / "userdata/linguaclip.json"
-ARCHIVE = ROOT / "03_生词与句子/LinguaClip生词.json"
+BOOK = Path(os.getenv("SHIBEI_PERSONAL_BOOK", ROOT / "config/personal-words.json"))
+ARCHIVE = Path(os.getenv("SHIBEI_WORD_ARCHIVE", ROOT / "03_生词与句子/LinguaClip生词.json"))
 
 
 def live_words():
@@ -86,7 +86,7 @@ def senses_for(item):
         return item["senses"]
     if not item.get("meaning"):
         return []
-    context = {k: item[k] for k in ("text", "example", "video", "media_id", "start")
+    context = {k: item[k] for k in ("text", "example", "video", "media_id", "start", "page", "locator")
                if k in item and item[k] is not None}
     if type(item.get("occurrence")) is int and item["occurrence"] > 1:
         context["occurrence"] = item["occurrence"]

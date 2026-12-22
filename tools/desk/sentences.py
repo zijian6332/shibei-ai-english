@@ -74,6 +74,11 @@ def build(item,cues):
     stat=media.stat() if media and media.is_file() else None
     digest=hashlib.sha256(lib.dump(['v1',cues,stat and (stat.st_size,stat.st_mtime_ns)]).encode()).hexdigest()
     path=CACHE/(digest+'.json')
+    # Preview clips already have local ASR timings. Avoid decoding up to 20
+    # minutes of a long episode and running a second speech model for a preview.
+    # Keep existing alignments and the standard full-subtitle path unchanged.
+    if item.get('auto_sub') and item.get('excerpt_minutes') and not path.is_file():
+        return units(cues)[0]
     with LOCK:
         if path.is_file():return json.loads(path.read_text(encoding='utf8'))['rows']
         rows,aligned=units(cues,media)

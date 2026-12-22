@@ -1,6 +1,7 @@
 'use strict'
 async function readArticle(x){
  modal('离线阅读','<h2>'+esc(x.title)+'</h2><small>'+esc(x.source)+' · '+esc(x.date)+'</small> '+printButton(x)+'<div id="localStory"></div>')
+ shibeiStudyText(dialog.querySelector('form h2'),{id:x.id,locator:{unit:'title'}})
  dialog.classList.add('reader','wideReader')
  dialog.addEventListener('close',()=>dialog.classList.remove('reader','wideReader'),{once:true})
  await storyReader($('#localStory'),x)
@@ -11,7 +12,7 @@ async function storyReader(host,x,article=null){
  const {rows,label,blocks}=article||await api('reading/'+x.id)
  if(!host.isConnected)return
  const words=rows.reduce((n,s)=>n+s.split(/\s+/).length,0)
- host.innerHTML='<section class="panel storyText">'+bar('<h2>'+esc(label)+'</h2>','<small>'+words+' 词　·　点词查义，划选句子或点句末标点看工具</small>')+
+ host.innerHTML='<section class="panel storyText">'+bar('<h2>'+esc(label)+'</h2>','<div class="row"><small>'+words+' 词</small>'+btn('quiz','list-checks','阅读理解',x.id,'soft')+'</div>')+
  '<div class="proseBody" lang="en"></div></section>'
  const list=host.querySelector('.proseBody')
  const make=(tag,cls)=>{const n=document.createElement(tag);if(cls)n.className=cls;return n}
@@ -91,8 +92,9 @@ function attachReadingTools(host,list,source){
   if(!word)parts.forEach(el=>el.classList.add('chosenLine'))
   const occurrence=word?StudyCards.occurrence(parts.flatMap(el=>[...el.querySelectorAll('.readWord')]),word):1
   host.dismiss=StudyCards.popup(word||frag,{
-   kind:word?'word':'sentence',id:params.id,raw:word?.textContent,text,occurrence,
-   analyze:(mode,cache_only,upgrade)=>api('lesson',{upgrade,...params,mode,text,cache_only}),
+   kind:word?'word':'sentence',id:params.id,raw:word?.textContent,text,occurrence,locator:params,
+   analyze:(mode,cache_only,upgrade)=>api('lesson',{upgrade,...params,mode,text,cache_only,
+    unit:mode==='grammar'&&text!==row?'excerpt':params.unit}),
    onClose(){
     parts.forEach(el=>el.classList.remove('chosenLine'))
     const sel=window.getSelection()

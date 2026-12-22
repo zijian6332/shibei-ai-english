@@ -175,7 +175,7 @@
    const current=choice,details=metadata()
    busy='save';issue='';draw()
    const task=(writes.get(key)||Promise.resolve()).then(async()=>{
-    await api('word',{id,raw,text,occurrence,page,start,word:current.term,meaning:current.value,source:current.type,...details})
+    await api('word',{id,raw,text,occurrence,page,start,locator:opts.locator,word:current.term,meaning:current.value,source:current.type,...details})
     remember(current)
    })
    writes.set(key,task.catch(()=>{}))
@@ -186,7 +186,8 @@
     if(alive()&&['missing','review'].includes(data.source)&&norm(data.lemma)===norm(current.term)){
      try{setEntry(await api('lookup',here))}catch{ /* The review book is already saved. */ }
     }
-    if(alive())toast('已同步到 vocab-app · '+current.term)
+    window.reviewChanged?.('word')
+    if(alive()){shinePearl();toast('已收录 · '+current.term)}
    }catch(e){issue='未能确认收录。'+e.message}
    finally{
     if(writes.get(key)===job)writes.delete(key)
@@ -220,7 +221,7 @@
      g.items.map(d=>defs.length===1?'<strong>'+esc(d.text)+'</strong>':
       '<button type="button" class="def" data-def="'+d.index+'" title="选用这个释义" aria-pressed="'+(type==='one'&&value===d.value)+'"'+(busy?' disabled':'')+'>'+esc(d.text)+'</button>').join('<span class="sep"> / </span>')+'</div></div>').join('')
    const saveLabel=busy==='save'?'收录中':same?'已收录':prior.length?'更新收录':'收录'
-   const saveHint=same?'这个义项已收录，原句仅作例句':prior.length?'补充这个词的释义，仍只复习一个词':'收录到 vocab-app，原句仅作例句，不单独复习'
+   const saveHint=same?'这个义项已收录，原句仅作例句':prior.length?'补充这个词的释义，仍只复习一个词':'收录到个人词书，句子可以单独收录'
    const contextButton=canAdd?
     btn('add','book-plus',busy==='add'?'加入中…':'加入词库','tint','加入个人词库，暂不安排复习',!!busy):
     ai&&!incomplete?btn('dict','book-open','词典义','tint','词典义',!!busy):

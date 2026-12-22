@@ -1,6 +1,8 @@
 """Loopback-only desktop learning hub."""
 import datetime as dt
 import html
+import hmac
+import hashlib
 import json
 import logging
 import os
@@ -11,11 +13,11 @@ import subprocess
 import sys
 import threading
 import time
-from urllib.parse import quote, urlsplit
 import webbrowser
+from urllib.parse import quote, urlsplit
 
 from flask import Flask, request, send_file, abort
-from waitress import serve
+from waitress import create_server
 import requests
 
 import library as lib
@@ -34,10 +36,8 @@ ROOT = lib.ROOT
 VAULT = Path(r"D:\学习资料\阅读记录")
 NOTE_DIR = VAULT / "学习记录/AI英语"
 ZOTERO = Path(r"C:\Program Files\Zotero\zotero.exe")
-PORT = int(os.getenv("STUDY_DESK_PORT", "18762"))
-# The original Windows background server has no graceful-reload endpoint.
-# Leave it in charge of scheduled refreshes until it exits at logoff.
-upgrading = False
+PORT = int(os.getenv("STUDY_DESK_PORT", "18764"))
+SESSION = os.getenv('SHIBEI_DESKTOP_SESSION','').encode('ascii')
 HOST = f"127.0.0.1:{PORT}"
 BASE = "http://" + HOST
 app = Flask(__name__)
@@ -51,6 +51,9 @@ download_slots=threading.BoundedSemaphore(2)
 @app.before_request
 def local_requests():
     if request.host != HOST:
+        abort(403)
+    if SESSION and request.path!="/ping" and not hmac.compare_digest(
+            request.headers.get("X-Shibei-Session","").encode("utf8"),SESSION):
         abort(403)
     if request.method == "POST" and (request.headers.get("Origin") != BASE
                                       or request.headers.get("X-Study") != "1" or not (request.is_json or (request.path=="/api/paperFile" and request.mimetype=="application/pdf"))):
@@ -72,7 +75,9 @@ def home():
 
 @app.get("/ping")
 def ping():
-    return "shiting-local-v1", 200, {"X-Shibei-Cards":"1"}
+    challenge=request.headers.get("X-Shibei-Challenge","")
+    proof=hmac.new(SESSION,challenge.encode("utf8"),hashlib.sha256).hexdigest() if SESSION and challenge else ""
+    return "shibei-local-v3", 200, {"X-Shibei-Proof":proof}
 
 
 def get(key):
@@ -112,6 +117,8 @@ def paper_image(key,n):
 
 
 def study_item(key):
+    if key=='practice':
+        return dict(id=key,title='练习')
     if isinstance(key,str) and key.startswith("pdf-"):
         return papers.get(key)
     return get(key)
@@ -151,7 +158,8 @@ def state():
         matches=filenames.get(Path(word.get("video") or "").name.casefold(),[])
         if not word.get("media_id") and len(matches)==1:
             word["media_id"]=matches[0]
-    review=study.review(book,clip_sync.BOOK.parent/"progress.json")
+    import memory
+    review=memory.personal(book)
     return dict(items=items,groups=groups,feeds=feeds,words=book,review=review,tasks=running,listen=listen)
 
 
@@ -233,23 +241,16 @@ def launch(args):
 
 
 def open_app(name):
-    if name=="lingua":
+    if name in ("draft18762","draft18763"):
+        webbrowser.open('http://127.0.0.1:'+name[-5:]+'/static/legacy-export.html')
+    elif name=="lingua":
         os.startfile(str(Path(os.environ["APPDATA"])/"Microsoft/Windows/Start Menu/Programs/LinguaClip.lnk"))
     elif name=="zotero":
         launch([ZOTERO])
     elif name=="obsidian":
         os.startfile("obsidian://open?vault="+quote(VAULT.name))
     elif name=="vocab":
-        import runpy
-        native=runpy.run_path(str(lib.HERE.parent/"clip_link.pyw"))
-        handle=native["window_for"]("背单词",clip_sync.APP)
-        if handle:
-            win=native["user32"]
-            if win.IsIconic(handle):
-                win.ShowWindow(handle,9)
-            win.SetForegroundWindow(handle)
-        else:
-            launch([clip_sync.APP,"--linguaclip"])
+        launch([lib.HERE.parent/"desktop/bin/Shibei.exe","--review"])
     else:
         raise ValueError("应用不存在")
 
@@ -412,6 +413,25 @@ def _download(item):
         lib.upsert(c,attached)
 
 
+asr_slot=threading.Lock()
+
+
+def transcribe_media(item,minutes):
+    import transcribe
+    with asr_slot:
+        srt=transcribe.generate(item,minutes=minutes)
+        if not srt.is_file() or not list(cues(srt)):
+            raise ValueError('未识别出英语，请换一段清晰的原声。')
+        with lib.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            current=lib.get_item(c,item['id'])
+            if current.get('file')!=item['file']:
+                raise ValueError('文件已变化，请重新生成字幕。')
+            if current.get('sub') and Path(current['sub']).is_file() and not current.get('auto_sub'):
+                return
+            lib.upsert(c,dict(id=item['id'],sub=str(srt),auto_sub=True,excerpt_minutes=minutes))
+
+
 def update_daily():
     result=subprocess.run(["powershell.exe","-NoProfile","-ExecutionPolicy","Bypass","-File",
                            str(lib.HERE.parent/"run_daily.ps1"),"--force"],
@@ -422,7 +442,7 @@ def update_daily():
 
 def next_listening(key,expected):
     listening.select(key,expected)
-    if PORT==18762 or upgrading:
+    if not os.getenv("SHIBEI_NO_REFRESH"):
         run_task("buffer",offline.prepare_listening)
 
 
@@ -454,6 +474,25 @@ def api(action):
     data=request.get_json()
     key=data.get("id")
     try:
+        if action=="memory":
+            import memory
+            return memory.dispatch(data)
+        if action=="transcribe":
+            item=get(key)
+            if item['kind'] not in ('视频','播客') or not Path(item.get('file') or '').is_file():
+                raise ValueError('请先下载这条影音资料。')
+            if item.get('sub') and Path(item['sub']).is_file() and not item.get('auto_sub'):
+                raise ValueError('已保留原字幕。')
+            minutes=5 if not data.get('full') and (item.get('duration') or 0)>300 else 0
+            run_task('asr:'+key,lambda:transcribe_media(item,minutes))
+            return dict(started=True)
+        if action=="grammarReview":
+            import grammar_review
+            item=study_item(key) if data.get('op')=='save' else None
+            return grammar_review.dispatch(data,item)
+        if action=="quiz":
+            import quiz
+            return quiz.dispatch(data)
         if action=="press":
             return newspaper.dispatch(data)
         if action=="paper":
@@ -521,6 +560,11 @@ def api(action):
         elif action=="lesson":
             press=data.get("unit")=="press"
             supported=data.get("mode") in ('grammar','bilingual','explain')
+            if data.get('unit')=='excerpt' and supported:
+                text=str(data.get('text') or '').strip()
+                if not 1<=len(text)<=1800:
+                    raise ValueError('请划选 1 到 1800 个字符')
+                return study.lesson(study_item(key),[(0,0,text)],dict(data,index=0,single=True))
             if press and not supported:
                 raise ValueError("请选择语法分析、翻译或 AI 讲解")
             if press or (data.get("unit")=="reading" and supported):
@@ -584,7 +628,8 @@ def api(action):
                 lexicon.add(word,meaning,pos,ipa)
             clip_sync.merge_words([dict(word=word,meaning=meaning,definition=meaning,
                 ipa=ipa,pos=pos,text=data.get("text",""),video=item["title"],
-                media_id=key,start=data.get("start",0),occurrence=occurrence,saved_at=int(time.time()*1000))])
+                media_id=key,start=data.get("start",0),page=data.get("page"),locator=data.get("locator"),
+                occurrence=occurrence,saved_at=int(time.time()*1000))])
             if context_raw and data.get("text"):
                 study.remember_sense(context_raw,data["text"],meaning,occurrence)
         elif action=="open":
@@ -665,37 +710,53 @@ def api(action):
         return {"error":str(exc)[:170]},400
 
 
-def show():
-    for path in (Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
-                 Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe")):
-        if path.is_file():
-            launch([path,"--app="+BASE,"--window-size=1350,870"])
-            return
-    webbrowser.open(BASE)
+def watch_exit(server,event):
+    import ctypes as ct
+    from ctypes import wintypes
+    kernel=ct.WinDLL("kernel32",use_last_error=True)
+    kernel.OpenEventW.argtypes=[wintypes.DWORD,wintypes.BOOL,wintypes.LPCWSTR]
+    kernel.OpenEventW.restype=wintypes.HANDLE
+    handle=kernel.OpenEventW(0x100000,False,event)
+    if not handle:
+        logging.error("Desktop stop event unavailable")
+        return
+    try:
+        if kernel.WaitForSingleObject(wintypes.HANDLE(handle),-1)==0:
+            # Stop accepting new requests and let in-progress writes finish.
+            server.accepting=False
+            server.task_dispatcher.shutdown(cancel_pending=False,timeout=6)
+            server.close()
+    finally:
+        kernel.CloseHandle(wintypes.HANDLE(handle))
+
+
+def serve_desktop():
+    import memory
+    lib.init()
+    listening.setup()
+    original=memory.SOURCE/'linguaclip.json'
+    if not clip_sync.BOOK.exists() and original.is_file():
+        raw=original.read_bytes()
+        if not isinstance(json.loads(raw.decode('utf-8-sig')).get('words'),list):
+            raise ValueError('个人词书未通过检查，未覆盖任何数据')
+        clip_sync.save(clip_sync.BOOK,raw)
+    memory.init()
+    server=create_server(app,host="127.0.0.1",port=PORT,threads=8)
+    if not os.getenv("SHIBEI_NO_REFRESH"):
+        threading.Thread(target=refresh_when_open,daemon=True).start()
+    if event:=os.getenv("SHIBEI_DESKTOP_STOP_EVENT"):
+        threading.Thread(target=watch_exit,args=(server,event),daemon=True).start()
+    server.run()
 
 
 if __name__=="__main__":
+    (ROOT/"logs").mkdir(exist_ok=True)
     logging.basicConfig(filename=ROOT/"logs/desk.log",encoding="utf8",level=logging.WARNING)
-    try:
-        ping=requests.get(BASE+"/ping",timeout=1)
-        up=ping.text=="shiting-local-v1"
-        if up and PORT==18762 and not ping.headers.get("X-Shibei-Cards"):
-            upgrading=True
-            PORT=18763
-            HOST=f"127.0.0.1:{PORT}"
-            BASE="http://"+HOST
-            ping=requests.get(BASE+"/ping",timeout=1)
-            if ping.text!="shiting-local-v1" or not ping.headers.get("X-Shibei-Cards"):
-                raise RuntimeError("拾贝更新端口被其他应用占用")
-    except requests.RequestException:
-        up=False
-    if not up:
-        lib.init()
-        listening.setup()
-        if not upgrading:
-            threading.Thread(target=refresh_when_open,daemon=True).start()
-        if "--serve" not in sys.argv:
-            threading.Timer(.5,show).start()
-        serve(app,host="127.0.0.1",port=PORT,threads=8)
-    elif "--serve" not in sys.argv:
-        show()
+    if "--serve" in sys.argv:
+        try:
+            serve_desktop()
+        except Exception:
+            logging.exception("Desktop service startup")
+            raise
+    else:
+        launch([lib.HERE.parent/"desktop/bin/Shibei.exe"])

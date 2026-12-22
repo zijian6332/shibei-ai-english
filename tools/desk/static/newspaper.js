@@ -32,7 +32,7 @@ function coverArt(story){
  }
  return '<svg class="newsArt" viewBox="0 0 660 184" aria-hidden="true" style="background:'+base+'"><defs><linearGradient id="newsWave"><stop stop-color="'+mint+'"/><stop offset=".5" stop-color="#cdeaff"/><stop offset="1" stop-color="'+gold+'"/></linearGradient><linearGradient id="newsIris" x2=".4" y2="1"><stop stop-color="'+mint+'"/><stop offset="1" stop-color="'+gold+'"/></linearGradient></defs><g opacity=".22" stroke="#cdeaff" fill="none"><path d="M24 25H636M24 159H636M330 8V176" stroke-dasharray="2 6"/><circle cx="330" cy="92" r="73"/></g>'+art+'<g transform="translate(330 92)">'+mark+'</g><path d="M22 37V20H39 M621 20H638V37 M22 147V164H39 M621 164H638V147" fill="none" stroke="#cdeaff" stroke-width="2"/></svg>'
 }
-function dailyStory(){
+function dailyStory(origin=null){
  const host=document.createElement('section')
  host.id='frontStory'
  content.replaceChildren(host)
@@ -91,7 +91,7 @@ function dailyStory(){
   host.dataset.day=issue.today
   host.innerHTML='<div class="newsPaper"><div class="pressTop"><div><h1>The AI <em>Daily</em></h1>'+
    '<div class="newsDate">'+pressDay(issue.day)+'　/　'+pressNumber(issue.number)+'　/　'+list.length+' STORIES</div></div>'+
-   '<div class="row">'+(!current()||issue.number>1?front():'')+tools()+navButtons()+'</div></div>'+
+   '<div class="row">'+pressButton('quiz','阅读理解','list-checks','soft')+(!current()||issue.number>1?front():'')+tools()+navButtons()+'</div></div>'+
    '<div class="newsFlash" role="status" hidden></div>'+
    '<div class="newsLead'+(list.length===1?' single':'')+'">'+card(0)+(list.length>1?'<div class="newsRail">'+list.slice(1,3).map((s,i)=>card(i+1)).join('')+'</div>':'')+'</div>'+
    (list.length>3?'<div class="newsBriefs">'+list.slice(3).map((s,i)=>card(i+3)).join('')+'</div>':'')+
@@ -104,6 +104,7 @@ function dailyStory(){
   })
   icons()
   window.scrollTo(0,restore?position:0)
+  if(origin){highlightOrigin(host,origin);origin=null}
  }
  function flash(message){
   const box=host.querySelector('.newsFlash')
@@ -185,6 +186,7 @@ function dailyStory(){
    '<div id="storyReader"><div class="panel blank" role="status">'+(x.sourcefile?'正在打开本地正文…':'正在获取英文原文…')+'</div></div>'+
    (legacy?'':bottom(x,i))+'</div>'
   icons();window.scrollTo(0,0)
+  shibeiStudyText(host.querySelector('.newsReader h1'),{id:x.id,locator:{unit:'title'}})
   const warn=host.querySelector('.newsWarning'),reader=host.querySelector('#storyReader')
   try{
    const result=await newsAPI('open',{id:key})
@@ -243,6 +245,7 @@ function dailyStory(){
   if(action==='archive'){making=false;return showArchive()}
   if(action==='legacy')return read(-1,el.dataset.legacy)
   if(action==='today')return request('front')
+  if(action==='quiz')return window.openQuiz({unit:'press',day:issue.day,number:issue.number,title:'The AI Daily'})
   if(action==='page')return request('get',{day:el.dataset.day,number:+el.dataset.number})
   if(action==='prev')return request('get',{day:issue.day,number:issue.number-1})
   if(action==='next')return issue.has_next?request('get',{day:issue.day,number:issue.number+1}):request('next',{day:issue.day,number:issue.number})
@@ -272,7 +275,8 @@ function dailyStory(){
   const el=e.target.closest('[data-news]')
   if(el)choose(el).catch(err=>toast(err.message))
  }
- request('front')
+ if(origin)request('get',{day:origin.locator.day,number:origin.locator.number})
+ else request('front')
 }
 document.addEventListener('pointerdown',e=>$('#frontStory')?.closeNewsMenu?.(e.target))
 document.addEventListener('focusin',e=>$('#frontStory')?.closeNewsMenu?.(e.target))

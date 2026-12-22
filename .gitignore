@@ -25,3 +25,9 @@
 !/tools/desk/static/*.svg
 !/tools/desk/static/*.ico
 !/tools/desk/static/LICENSE
+!/tools/desktop/
+!/tools/desk/vocab_core/
+**/__pycache__/
+**/*.pyc
+/tools/desktop/bin/
+/tools/desktop/obj/

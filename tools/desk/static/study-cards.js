@@ -81,6 +81,7 @@ function diagram(lesson,part){
  return '<div class="scSyntax" aria-label="点击语块查看句子成分">'+lines+'<svg class="pointer" aria-hidden="true"></svg></div>'+note
 }
 function sentence(host,opts){
+ let saved=false,saving=false
  let lesson=null,part=-1,message='',extra='',mode='',pending='',revision=0,closed=false
  const card=document.createElement('div')
  card.className='scSentence'
@@ -100,7 +101,8 @@ function sentence(host,opts){
   card.innerHTML=header+'<div class="scBody">'+(lesson?diagram(lesson,part):'<div lang="en" class="scQuote">'+esc(opts.text)+'</div>')+'</div>'+
     (message?'<div class="scMessage" role="status">'+esc(message)+'</div>':'')+
     (extra?'<div class="scTranslation">'+esc(extra)+'</div>':'')+
-    (opts.onPlay?'<div class="scPlay">'+tool('play','play','听整句','听整句')+tool('practice','mic','跟读','跟读')+'</div>':'')
+    '<div class="scPlay">'+(opts.onPlay?tool('play','play','听整句','听整句')+tool('practice','mic','跟读','跟读'):'')+
+    tool('collect',saved?'bookmark-check':'bookmark','收录到句子复习',saved?'已收录':saving?'正在保存':'收录整句')+'</div>'
   icons()
   opts.onResize?.()
   annotateArrow(card)
@@ -130,7 +132,7 @@ function sentence(host,opts){
   }
   pending='';render()
  }
- card.addEventListener('click',e=>{
+ card.addEventListener('click',async e=>{
   const b=e.target.closest('button')
   if(!b)return
   if(b.dataset.unit!=null){
@@ -145,6 +147,20 @@ function sentence(host,opts){
     detail.scrollIntoView({block:'nearest'})
   }else if(b.dataset.mode)request(b.dataset.mode)
   else switch(b.dataset.cardAction){
+   case 'collect':{
+    if(saving||saved)return
+    saving=true;render()
+    try{
+     const result=await api('grammarReview',{op:'save',id:opts.id||'practice',text:opts.text,start:opts.start,
+      page:opts.page,locator:opts.locator,focus:part})
+     saved=true
+     message=result.existing?'已收录，保留原有复习进度。':result.ready?'已加入句子复习。':'已保存。复习时可再生成语法题。'
+     window.reviewChanged?.('sentence')
+     shinePearl()
+    }catch(err){message=err.message}
+    finally{saving=false;if(!closed)render()}
+    break
+   }
    case 'upgrade':if(!pending)request('grammar');break
    case 'close':opts.onClose();break
    case 'back':opts.onBack();break

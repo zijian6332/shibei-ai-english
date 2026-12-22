@@ -20,6 +20,7 @@ def ask(system,data,json_mode=True,cache_only=False,*,previous_sense=None):
     if json_mode=='grammar' and system.startswith(GRAMMAR_GUIDE):
         # Longer selections need room for the clauses. Leave all old cache keys intact.
         payload['max_tokens']=max(1800,min(6400,len(data['sentence'])*5))
+    if json_mode=='quiz':payload['max_tokens']=3200
     if json_mode:payload["response_format"]={"type":"json_object"}
     if json_mode=='context':
         # Context and part of speech belong to the selected occurrence. The
@@ -66,6 +67,12 @@ def ask(system,data,json_mode=True,cache_only=False,*,previous_sense=None):
             result={k:entry[k].strip() for k in ('meaning','why')}
             if json_mode=='context':
                 result=_enrich_context(known or previous_sense or {},result,entry,data)
+        elif json_mode=='quiz':
+            import quiz
+            result=quiz.validate(json.loads(result),data)
+        elif json_mode=='pattern':
+            import grammar_review
+            result=grammar_review.validate_pattern(json.loads(result),data)
         elif json_mode=='editor':
             result=json.loads(result)['picks']
             if not isinstance(result,list):raise ValueError('选稿格式错误')

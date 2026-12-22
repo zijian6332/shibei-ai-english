@@ -85,6 +85,11 @@ class LinkButton(QPushButton):
 
     def open_vocab(self):
         try:
+            desktop = ROOT / "tools/desktop/bin/Shibei.exe"
+            if desktop.is_file():
+                subprocess.Popen([str(desktop), "--review"], cwd=ROOT)
+                self.last_sync = 0
+                return
             existing = window_for("背单词", APP)
             if existing:
                 if user32.IsIconic(existing):
