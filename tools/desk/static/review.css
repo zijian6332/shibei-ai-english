@@ -57,10 +57,41 @@
 .rv:not(.rv-main) .rvChoices{grid-template-columns:1fr;gap:6px}
 .rv:not(.rv-main) .rvChoices .outline{min-height:36px;padding:6px 10px}
 .rv:not(.rv-main) .rvMeaning{font-size:15px}
-body.miniWindow{background:white;min-width:0}
+body.miniWindow{background:#f5f8fc;min-width:0;overflow:hidden}
 .miniWindow #sidebar,.miniWindow #page>header{display:none!important}
 .miniWindow #page{margin:0}
-.miniWindow #content{padding:12px 14px;margin:0;min-width:0}
+.miniWindow #content{padding:0;margin:0;min-width:0;width:100%;max-width:none}
+.rv-mini{display:flex;flex-direction:column;height:100dvh;padding:4px 12px 10px;border:1px solid #c8d4e6;border-radius:15px}
+.rv-mini .miniBar{display:flex;align-items:center;color:#516686;font-size:12px;cursor:move;user-select:none;gap:3px;margin:0 -5px;min-height:27px}
+.miniBar>button{width:27px;height:27px;padding:0;border-radius:7px;color:inherit}
+.miniBar button:hover,.miniBar .pinned{background:#e0e9fa;color:#264fb4}
+.miniBar svg{width:15px;height:15px}
+.miniBar .miniType{font-size:12px}
+.rv-mini .miniBar .rvInfo{flex:1;min-width:0;padding:0 5px;border:0;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.rv-mini.compact .rvInfo{color:transparent}
+.rv-mini .miniBar .rvResult{color:#286661;padding:0;background:none;margin:0;font-size:12px}
+.rv.rv-mini .rvQuestion{flex:1;width:100%;min-height:0;overflow:auto;padding:6px 3px;scrollbar-width:thin}
+.rv.rv-mini.brush .rvQuestion{display:flex;flex-direction:column;overflow:hidden;padding:0}
+.rv-mini .miniFace{min-height:0;overflow:auto;scrollbar-width:thin;align-content:safe center;flex:1;padding:4px}
+.rv.rv-mini .rvWord{font:500 30px/1.17 Georgia,"Times New Roman",serif;letter-spacing:0;color:#102344}
+.rv.rv-mini .rvIPA{font:16px/1.4 "Segoe UI",sans-serif;margin:4px 0;color:#49628a}
+.rv.rv-mini .back .rvWord{display:inline;font-size:23px}
+.rv.rv-mini .back .rvIPA{display:inline;margin-left:8px;font-size:14px}
+.rv.rv-mini .rvMeaning{font-size:16px;line-height:1.52;margin:6px 0;user-select:text}
+.rv.rv-mini .rvContext,.rv.rv-mini .rvText{font-size:14px;margin:7px 0}
+.rv.rv-mini .rvContext{background:white}
+.rv.rv-mini.brush .rvControls{flex-wrap:nowrap;gap:7px;margin:4px 0 0}
+.rv.rv-mini.brush .rvControls button,.rv.rv-mini .rvChoices button:last-child{background:#e6ecf5;color:#274268;flex:1;gap:5px;font-size:14px;padding:0 6px;height:36px;border-radius:10px}
+.rv.rv-mini.brush button[data-r=undo]{flex:0 0 36px}
+.rv.rv-mini.brush .rvControls .yes{background:#dceceb;color:#175f58}
+.rv.rv-mini.brush .rvControls button:hover,.rv.rv-mini .rvChoices button:last-child:hover{filter:brightness(.94)}
+.rv-mini kbd{display:inline!important;font:11px "Segoe UI",sans-serif;opacity:.8;border:0;background:transparent;padding:0}
+.rv.rv-mini .rvChoices{margin:12px 0}
+.rv.rv-mini .rvChoices .outline{background:white;white-space:normal}
+.rv.rv-mini .rvChoices button:last-child{flex:none}
+.rv.rv-mini .rvEmpty{gap:2px;padding:2px 0}
+.rv.rv-mini .rvEmpty h3{font-size:15px}
+.rv.rv-mini .rvError:not(:empty){position:absolute;bottom:10px;left:12px;right:12px;padding:6px;background:white;border:1px solid #e5d3c5;border-radius:10px;z-index:2}
 .miniWindow .scPopup{width:calc(100vw - 20px);min-width:0}
 .learnText,.learnText .readWord{user-select:text;cursor:text}
 .learnText .readWord:hover{background:#e3eaff;color:#1f49c5;cursor:pointer}

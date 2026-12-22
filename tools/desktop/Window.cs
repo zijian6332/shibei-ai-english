@@ -11,7 +11,7 @@ using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
 namespace Shibei {
-    internal sealed class ReaderWindow : Form {
+    internal sealed partial class ReaderWindow : Form {
         [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr hwnd);
         [DllImport("user32.dll")] static extern uint GetDpiForSystem();
         [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
@@ -44,6 +44,7 @@ namespace Shibei {
             browser.DefaultBackgroundColor = BackColor = Color.FromArgb(247, 249, 253);
             browser.AllowExternalDrop = false;
             Controls.Add(browser);
+            if (mini) InitializeMini();
         }
 
         int Px(int value) {
@@ -51,48 +52,43 @@ namespace Shibei {
             return (int)Math.Round(value * dpi / 96.0);
         }
         void Place() {
+            if (mini) { PlaceMini(); placed = true; return; }
             Rectangle work = Screen.PrimaryScreen.WorkingArea;
-            int w = Math.Min(work.Width, Px(mini ? 360 : 1350));
-            int h = Math.Min(work.Height, Px(mini ? 490 : 870));
+            int w = Math.Min(work.Width, Px(1350));
+            int h = Math.Min(work.Height, Px(870));
             var bounds = new Rectangle(work.Left + (work.Width-w)/2, work.Top + (work.Height-h)/2, w, h);
             try {
                 if (File.Exists(stateFile)) {
                     var parts = Array.ConvertAll(File.ReadAllText(stateFile).Split(','), int.Parse);
                     if (parts.Length == 5 && parts[2] > 0 && parts[3] > 0) {
                         bounds = new Rectangle(parts[0], parts[1], parts[2], parts[3]);
-                        maximize = parts[4] == 1 && !mini;
+                        maximize = parts[4] == 1;
                     }
-                } else if (mini) bounds.X = work.Right-w;
+                }
             } catch (IOException) {} catch (FormatException) {} catch (OverflowException) {}
             work = Screen.FromRectangle(bounds).WorkingArea;
-            bounds.Width = Math.Min(work.Width, Math.Max(Px(mini ? 295 : 670), bounds.Width));
-            bounds.Height = Math.Min(work.Height, Math.Max(Px(mini ? 260 : 450), bounds.Height));
+            bounds.Width = Math.Min(work.Width, Math.Max(Px(670), bounds.Width));
+            bounds.Height = Math.Min(work.Height, Math.Max(Px(450), bounds.Height));
             bounds.X = Math.Max(work.Left, Math.Min(work.Right-bounds.Width, bounds.X));
             bounds.Y = Math.Max(work.Top, Math.Min(work.Bottom-bounds.Height, bounds.Y));
             Bounds = bounds;
             UpdateMinimum();
-            if (mini) DockEdge();
             placed = true;
         }
         void UpdateMinimum() {
-            MinimumSize = new Size(Px(mini ? 295 : 670), Px(mini ? 260 : 450));
-        }
-        void DockEdge() {
-            var work = Screen.FromRectangle(Bounds).WorkingArea;
-            Left = Left + Width/2 < work.Left + work.Width/2 ? work.Left : work.Right - Width;
-            Top = Math.Max(work.Top, Math.Min(Top, work.Bottom - Height));
+            if (!mini) MinimumSize = new Size(Px(670), Px(450));
         }
         void SaveBounds() {
             if (!placed || full || IsDisposed) return;
-            var r = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+            var r = mini ? anchor : WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
             if (r.Width <= 0 || r.Height <= 0) return;
             try {
-                File.WriteAllText(stateFile, String.Join(",", r.X, r.Y, r.Width, r.Height, maximize ? 1 : 0));
+                File.WriteAllText(stateFile, String.Join(",", r.X, r.Y, r.Width, r.Height, mini ? (int)side : maximize ? 1 : 0));
             } catch (IOException) {} catch (UnauthorizedAccessException) {}
         }
         protected override void OnResizeEnd(EventArgs e) {
             base.OnResizeEnd(e);
-            if (mini && WindowState == FormWindowState.Normal) DockEdge();
+            if (mini && WindowState == FormWindowState.Normal) FinishDrag();
             SaveBounds();
         }
         protected override void OnResize(EventArgs e) {
@@ -103,11 +99,15 @@ namespace Shibei {
             } else if (Visible) maximize = WindowState == FormWindowState.Maximized;
         }
         protected override void WndProc(ref Message m) {
+            if (passive) PreventActivation(ref m);
             base.WndProc(ref m);
             if (m.Msg == 0x02E0 && m.LParam != IntPtr.Zero) { // WM_DPICHANGED
                 var rect = (NativeRect)Marshal.PtrToStructure(m.LParam, typeof(NativeRect));
                 UpdateMinimum();
                 Bounds = Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom);
+                if (mini && placed && !dragging) LayoutMini();
+            } else if (mini && placed && (m.Msg == 0x007e || m.Msg == 0x001a)) {
+                BeginInvoke(new Action(LayoutMini));
             }
         }
         [StructLayout(LayoutKind.Sequential)]
@@ -115,6 +115,7 @@ namespace Shibei {
 
         internal async void Open(string requested) {
             if (!placed) Place();
+            if (mini) ShowCard(false);
             if (WindowState == FormWindowState.Minimized || maximize)
                 WindowState = maximize ? FormWindowState.Maximized : FormWindowState.Normal;
             if (!Visible) Show();
@@ -142,6 +143,7 @@ namespace Shibei {
         void Configure(CoreWebView2 core) {
             core.Settings.AreHostObjectsAllowed = false;
             core.Settings.IsStatusBarEnabled = false;
+            if (mini) core.Settings.IsZoomControlEnabled = false;
             core.Settings.AreDevToolsEnabled = service.Isolated || Backend.Env("SHIBEI_DESKTOP_DEBUG") == "1";
             core.Settings.IsWebMessageEnabled = true;
             core.Settings.IsPasswordAutosaveEnabled = false;
@@ -169,6 +171,10 @@ namespace Shibei {
                 try { value = e.TryGetWebMessageAsString(); }
                 catch (ArgumentException) { return; }
                 if (value == null) return;
+                if (mini && value.StartsWith("mini:",StringComparison.Ordinal)) {
+                    BeginInvoke(new Action<string>(MiniCommand), value);
+                    return;
+                }
                 if (value != "main" && value != "mini" && value != "review") {
                     if (!value.StartsWith("locate:", StringComparison.Ordinal) || value.Length > 32000) return;
                     try {
@@ -227,6 +233,7 @@ namespace Shibei {
             } catch (InvalidOperationException) {} catch (COMException) {}
         }
         internal async void Stow() {
+            if (mini) { tracker.Stop(); strip.Hide(); }
             if (!Visible) return;
             SaveBounds();
             Hide();

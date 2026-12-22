@@ -3,6 +3,8 @@ Usage: python tools/desktop/verify-learning.py <backup> [--screenshots <director
 Requires the public Code.org lesson and the original cached example grammar.
 """
 import argparse
+import ctypes
+from ctypes import wintypes as wt
 import json
 import os
 from pathlib import Path
@@ -18,6 +20,7 @@ from playwright.sync_api import sync_playwright
 
 ROOT=Path(__file__).resolve().parents[2]
 BIN=ROOT/'tools/desktop/bin'
+EXE=BIN/os.environ.get('SHIBEI_TEST_EXE','Shibei.exe')
 VIDEO='9a7cf64d78ef2b9c49c0221a'
 http=build_opener(ProxyHandler({}))
 
@@ -37,7 +40,96 @@ def wait_until(url):
     raise TimeoutError(url)
 
 
-def test(ctx,shots):
+def check_dock(pid,mini,db):
+    """Exercise genuine Windows move/hover events without moving the user's pointer."""
+    ui=ctypes.windll.user32
+    ui.SetThreadDpiAwarenessContext.restype=ctypes.c_void_p
+    prev=ui.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))
+    windows={}
+    @ctypes.WINFUNCTYPE(wt.BOOL,wt.HWND,wt.LPARAM)
+    def collect(hwnd,_):
+        owner=wt.DWORD()
+        ui.GetWindowThreadProcessId(hwnd,ctypes.byref(owner))
+        if pid==owner.value:
+            title=ctypes.create_unicode_buffer(128)
+            ui.GetWindowTextW(hwnd,title,128)
+            windows[title.value]=hwnd
+        return True
+    def wait(check,label):
+        for _ in range(250):
+            if check():return
+            time.sleep(.02)
+        raise AssertionError(label)
+    def bounds(hwnd):
+        r=wt.RECT()
+        assert ui.GetWindowRect(hwnd,ctypes.byref(r))
+        return r.left,r.top,r.right-r.left,r.bottom-r.top
+    def fingerprint():
+        with sqlite3.connect(db) as c:
+            return c.execute("select count(*) from vocab_log").fetchone(),c.execute("select progress from vocab_progress").fetchone()
+    try:
+        ui.EnumWindows(collect,0)
+        card=windows['拾贝 · 复习']
+        reader=windows['拾贝 · AI 英语学习中心']
+        visible=ui.IsWindowVisible
+        scale=ui.GetDpiForWindow(card)/96
+        px=lambda n:round(n*scale)
+        assert bounds(card)[2:]==(px(356),px(196)),bounds(card)
+        assert visible(reader) and visible(card)
+        assert mini.evaluate("document.documentElement.scrollHeight<=innerHeight && document.querySelector('.rv-mini kbd').offsetWidth>0")
+        mini.locator('[data-r=pin]').click()
+        mini.locator('[data-r=pin].pinned').wait_for()
+        # CDP clicks do not physically move the pointer into this invisible card.
+        # Explicitly reopen, then leave it pinned longer than the initial grace period.
+        mini.evaluate("window.chrome.webview.postMessage('mini')")
+        wait(lambda:visible(card),'show pinned card')
+        mini.locator('[data-r=wide]').click()
+        wait(lambda:bounds(card)[2:]==(px(520),px(430)),'large')
+        mini.locator('[data-r=wide]').click()
+        wait(lambda:bounds(card)[2:]==(px(356),px(196)),'compact')
+        work=wt.RECT()
+        assert ui.SystemParametersInfoW(48,0,ctypes.byref(work),0)
+        left,top=work.left,work.top
+        right,bottom=work.right-px(356),work.bottom-px(196)
+        cx,cy=(left+right)//2,(top+bottom)//2
+        def move(x,y):
+            ui.SendMessageW(card,0x0231,0,0) # WM_ENTERSIZEMOVE
+            assert ui.SetWindowPos(card,0,x,y,0,0,0x15)
+            ui.SendMessageW(card,0x0232,0,0) # WM_EXITSIZEMOVE
+        for x,y,a,b in [(cx,cy,cx,cy),(left+3,cy,left,cy),(cx,top+3,cx,top),
+                        (cx,bottom-3,cx,bottom),(right-3,cy,right,cy)]:
+            move(x,y)
+            assert bounds(card)[:2]==(a,b),(bounds(card),a,b)
+        pt=wt.POINT()
+        ui.GetCursorPos(ctypes.byref(pt))
+        if pt.x>=right:move(left,cy)
+        time.sleep(3.3)
+        assert visible(card),'pin'
+        state=fingerprint()
+        meaning=mini.locator('.rvMeaning').text_content()
+        mini.locator('[data-r=pin]').click()
+        wait(lambda:not visible(card),'leave card')
+        wait(lambda:ui.EnumWindows(collect,0) and visible(windows.get('拾贝 · 贴边',0)),'tab shown')
+        tab=windows['拾贝 · 贴边']
+        assert visible(tab) and visible(reader)
+        assert bounds(tab)[2:]==(px(10),px(64)),bounds(tab)
+        # Inject WM_MOUSEMOVE only into this test process's invisible tab.
+        before=ui.GetForegroundWindow()
+        ui.SendMessageW(tab,0x0200,0,px(5)+(px(32)<<16))
+        wait(lambda:visible(card) and not visible(tab),'hover edge')
+        assert ui.GetForegroundWindow()!=card or before==card,'hover stole focus'
+        assert visible(reader) and mini.locator('.rvMeaning').text_content()==meaning
+        wait(lambda:not visible(card) and visible(tab),'fold again')
+        assert ui.GetForegroundWindow()!=tab,'tab stole focus'
+        assert state==fingerprint(),'mouse movement wrote a review'
+        mini.evaluate("window.chrome.webview.postMessage('mini')")
+        wait(lambda:visible(card),'reopen')
+        print('PASS 4 edges, float, pin, 356x196 / 520x430, 10x64 tab, WM_MOUSEMOVE, same answer and unchanged review history',scale)
+    finally:
+        ui.SetThreadDpiAwarenessContext(ctypes.c_void_p(prev))
+
+
+def test(ctx,shots,pid,db):
     errors=[]
     ctx.on('weberror',lambda e:errors.append(str(e.error)))
     main=ctx.pages[0] if ctx.pages else ctx.wait_for_event('page')
@@ -63,12 +155,15 @@ def test(ctx,shots):
     mini.set_default_timeout(15000)
     m=mini.locator
     assert m('.rvWord').inner_text()==word
-    m('[data-r=flip]').click()
-    m('[data-r="answer:fuzzy"]').click()
+    m('[data-r="answer:fuzzy"]').wait_for()
+    assert not m('[data-r=flip]').count()
+    shot('02-front',mini)
+    mini.keyboard.press('m')
     m('[data-r=undo]').wait_for()
     shot('02-mini',mini)
-    m('[data-r=undo]').click()
-    m('[data-r=flip]').wait_for()
+    check_dock(pid,mini,db)
+    mini.keyboard.press('Control+z')
+    m('[data-r="answer:known"]').wait_for()
     assert m('.rvWord').inner_text()==word
     m('[data-r=main]').click()
     eventually("s=>document.querySelector('.rvWord')?.innerText===s",arg=word)
@@ -91,6 +186,10 @@ def test(ctx,shots):
     main.keyboard.press('Escape')
     loc('#c3 [data-act=seek]').click()
     eventually("!document.querySelector('video').paused")
+    main.evaluate("window.chrome.webview.postMessage('mini')")
+    main.wait_for_timeout(350)
+    assert main.evaluate("!document.querySelector('video').paused && document.visibilityState==='visible'")
+    print('PASS opening the word window keeps the main video playing')
     main.keyboard.press('Space')
     eventually("document.querySelector('video').paused")
     before=main.evaluate("document.querySelector('video').currentTime")
@@ -107,6 +206,7 @@ def test(ctx,shots):
     print('PASS local video, word save, grammar arrow and collection, keyboard and sentence stop',endpoint)
     loc('.nav[data-id=review]').click()
     loc('[data-r=sentence]').click()
+    assert m('[data-r="answer:known"]').count()==1,'main tab should not switch the compact card'
     loc('[data-r=hint]').click()
     loc('[data-r="pick:3"]').click()
     loc('[data-r=correct]').wait_for()
@@ -147,18 +247,18 @@ def run(folder,backup,shots):
     app=None
     try:
         assert wait_until(base+'/ping')==b'shibei-local-v3'
-        app=subprocess.Popen([BIN/'Shibei.exe'],**opts)
+        app=subprocess.Popen([EXE],**opts)
         with sync_playwright() as pw:
             print(json.loads(wait_until(debug+'/json/version'))['Browser'])
             browser=pw.chromium.connect_over_cdp(debug)
-            test(browser.contexts[0],shots)
+            test(browser.contexts[0],shots,app.pid,folder/'learn.sqlite')
         with sqlite3.connect(folder/'learn.sqlite') as c:
             assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
             assert c.execute('SELECT count(*) FROM sentence_cards').fetchone()[0]==1
             assert c.execute('SELECT count(*) FROM sentence_reviews WHERE NOT undone').fetchone()[0]==0
     finally:
         if app and app.poll() is None:
-            subprocess.run([BIN/'Shibei.exe','--exit'],timeout=12,**opts)
+            subprocess.run([EXE,'--exit'],timeout=12,**opts)
             app.wait(15)
         server.terminate()
         server.wait(10)

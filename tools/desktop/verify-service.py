@@ -52,7 +52,7 @@ def mirror(root):
     with closing(sqlite3.connect((ROOT/"config/desk.sqlite").as_uri()+"?mode=ro",uri=True)) as src:
         with closing(sqlite3.connect(root/"config/desk.sqlite")) as dest:
             src.backup(dest)
-    return tools/"desktop/bin/Shibei.exe"
+    return tools/"desktop/bin"/os.environ.get("SHIBEI_TEST_EXE","Shibei.exe")
 
 
 def check(root, userdata):
@@ -77,18 +77,20 @@ def check(root, userdata):
     app=launch("--mini")
     service=None
     try:
+        time.sleep(.35)
+        assert launch("--main").wait(8)==0
         while time.monotonic()-start<55:
             if app.poll() is not None:
                 raise RuntimeError("Application quit during startup")
             if listening(port) and listening(browser_port):
                 with http.open(f"http://127.0.0.1:{browser_port}/json/list", timeout=3) as response:
                     targets=json.load(response)
-                if any(t["url"]==origin+"/#mini" for t in targets):
+                if {origin+"/#mini",origin+"/"}<={t["url"] for t in targets}:
                     break
             time.sleep(.2)
         else:
-            raise TimeoutError("Mini page not reached")
-        print("PASS mini loaded at",port,"in",round(time.monotonic()-start,2),"s")
+            raise TimeoutError("Two startup requests must open both windows")
+        print("PASS simultaneous mini and main launches at",port,"in",round(time.monotonic()-start,2),"s")
         service=next(p for p in psutil.Process(app.pid).children() if p.name().lower()=="pythonw.exe")
         assert Path(service.exe()).resolve()==(exe.parent/"runtime/pythonw.exe").resolve()
         assert service.cmdline()[-1]=="--serve"

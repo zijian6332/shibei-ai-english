@@ -17,25 +17,47 @@ let active
 const tab=()=>localStorage.getItem('review:tab')==='sentence'?'sentence':'word'
 const changed=kind=>channel?.postMessage(kind)
 window.reviewChanged=kind=>{
- changed(kind)
+ changed(kind==='word'?'content':kind)
  if(active?.mounted()&&!active.busy)active.sync()
 }
-if(channel)channel.onmessage=async e=>{
- if(e.data==='word')await load().catch(()=>{})
- if(active?.mounted()&&!active.busy)active.update()
+if(channel)channel.onmessage=e=>{
+ if(active?.mounted())active.refresh(e.data)
 }
 window.addEventListener('storage',e=>{
- if(e.key==='review:tab'&&active?.mounted())active.update()
+ if(!active?.mounted())return
+ if(e.key==='review:tab'&&!active.mini)active.update()
+ if(e.key==='review:miniRequest'&&active.mini&&e.newValue)active.requestTab()
 })
 window.addEventListener('focus',()=>{if(active?.mounted())active.sync()})
+document.addEventListener('keydown',e=>{
+ if(active?.mini&&active.mounted())active.key(e)
+},true)
 window.mountReview=function(host,layout){
  const mini=layout==='mini',home=layout==='home',main=layout==='main'
  const root=document.createElement('section')
  root.className='rv rv-'+layout
  host.replaceChildren(root)
- let w,g,kind=tab(),open=false,got=null,seq=0,round=[],trial=null,guess=null,hinted=false,hint=false,showCN=false,plain=false,retry=null
+ let w,g,kind=mini?'word':tab(),open=false,got=null,seq=0,round=[],trial=null,guess=null,hinted=false,hint=false,showCN=false,plain=false,retry=null
+ let pinned=localStorage.getItem('review:pin')==='1',wide=false,lastWord=null
+ const native=!!window.chrome?.webview
  const mounted=()=>root.isConnected
- const self=active={mounted,busy:false,update,sync}
+ const self=active={mounted,busy:false,update,sync,mini,key,requestTab,refresh}
+ function requestTab(){
+  const wanted=localStorage.getItem('review:miniRequest')
+  localStorage.removeItem('review:miniRequest')
+  if(wanted&&wanted!==kind&&!self.busy){kind=wanted;guard(update)}
+ }
+ const pending=new Set()
+ async function refresh(which){
+  if(which==='content'){await load().catch(()=>{});which='word'}
+  if(!mounted())return
+  if(self.busy){pending.add(which);return}
+  if(which===kind)guard(update)
+  else if(which==='sentence'&&!mini)guard(async()=>{
+   const summary=await grammar('status')
+   if(mounted()&&kind==='word'){g=summary;draw()}
+  })
+ }
  let sourceList=[],texts=[]
  function source(origin){
   if(!origin?.id||origin.id==='practice')return ''
@@ -140,13 +162,67 @@ window.mountReview=function(host,layout){
   return (c.lesson?.units?act('analysis','看拆解','link'):'')+(got?controls(act('undo','撤销')+act('next','下一句','primary')):
    controls(act('rate:Again','没读懂','rvAgain')+act('rate:Hard','模糊','outline')+act('rate:Good','读懂了','primary')))+source({...c.src,text:c.text})
  }
+ function quickWord(){
+  const c=got||w.card
+  if(!c)return empty('暂时没有待练单词',w.next_due)+act('manageWord','去选词书','link')
+  const head=`<div class="rvWord" lang="en">${esc(c.word)}</div><div class="rvIPA">${esc(c.ipa)}</div>`
+  const action=(cmd,label,key,cls='')=>`<button data-r="${cmd}" type="button" class="${cls}">${label}<kbd>${key}</kbd></button>`
+  if(got){
+   const detail=`<div class="rvMeaning">${esc(c.meaning)}</div>${context(c)}`
+   return '<div class="miniFace back">'+head+detail+'</div>'+controls(
+    act('undo','','','undo-2','撤销 · Ctrl+Z')+(got.can_correct?action('correct','选错了','Z'):'')+action('next','下一词','Enter','yes'))
+  }
+  if(c.mode==='choice')return head+'<div class="rvChoices">'+c.options.map((o,i)=>act('answer:'+i,(i+1)+'　'+o,'outline')).join('')+action('answer:skip','不认识','空格')+'</div>'
+  return '<div class="miniFace">'+head+'</div>'+controls(
+   action('answer:unknown','不认识','空格','no')+action('answer:fuzzy','模糊','M')+action('answer:known','认识','Enter','yes'))
+ }
+ function drawMini(word){
+  const choice=word&&w.card?.mode==='choice',big=!word||wide||choice||word&&got&&w.mode==='choice'
+  const state=word?got?({known:'认识',unknown:'再练一次',fuzzy:'模糊'})[got.feedback]:
+   !w.card?'刷词':w.card.kind==='new'?'新词':'复习':'句子'
+  const title=word?w.book.name+' · 已学 '+w.learned+' / '+w.total:'语法复习'
+  const resize=word&&!choice&&w.mode!=='choice'?act('wide','','',wide?'minus':'plus',wide?'缩小':'展开看语境'):''
+  const tools=(native?act('pin','',pinned?'pinned':'',pinned?'pin-off':'pin',pinned?'取消固定，贴边自动收起':'固定小窗，移开鼠标也不收起'):'')+
+   act('main','','','panel-left-open','打开主窗口')+act('close','','','x','关闭小窗')
+  const type=act(word?'sentence':'word',word?'句':'词','miniType','',word?'切换到句子复习':'切换到刷词')
+  root.classList.toggle('compact',!big)
+  root.classList.toggle('brush',word&&!choice&&!!(got||w.card))
+  root.innerHTML=`<div class="miniBar">${resize}<span class="${got?'rvResult':''}">${state}</span><span class="rvInfo" title="${esc(title)}">${esc(title)}</span>${type}${tools}</div>
+   <div class="rvQuestion">${word?quickWord():sentencePanel()}</div><div class="rvError" role="status"></div>`
+  if(native)desktopAction('mini:'+(big?'large':'compact')+(pinned?':pin':''))
+ }
+ function key(e){
+  if(e.isComposing||e.altKey||e.metaKey||e.shiftKey||e.target.closest('input,textarea,select,[contenteditable=true]')||
+    document.querySelector('dialog[open],.scPopup'))return
+  if(e.key==='Escape'&&!e.ctrlKey){e.preventDefault();if(native&&!e.repeat)desktopAction('mini:fold');return}
+  if(kind!=='word'||!w)return
+  const k=e.key.toLowerCase()
+  let cmd
+  if(e.ctrlKey){
+   if(k==='z'&&lastWord)cmd='undo'
+  }else if(got){
+   if(k==='enter')cmd='next'
+   if(got.can_correct&&(k==='z'||k===' '))cmd='correct'
+  }else if(w.card?.mode==='choice'){
+   if(/^[1-4]$/.test(k))cmd='answer:'+(Number(k)-1)
+   if(k===' ')cmd='answer:skip'
+  }else if(w.card){
+   cmd=({enter:'answer:known',m:'answer:fuzzy',' ':'answer:unknown'})[k]
+  }else if(k==='enter')cmd='next'
+  if(!cmd)return
+  e.preventDefault();e.stopImmediatePropagation()
+  if(e.repeat||self.busy)return
+  if(native)desktopAction('mini:key')
+  guard(()=>click({dataset:{r:cmd}}))
+ }
  function draw(){
   if(!mounted()||!w||!g)return
   sourceList=[];texts=[]
   const word=kind==='word'
+  if(mini){drawMini(word);setupTexts();return}
   const tabs=`<div class="rvTabs">${act('word','单词',word?'on':'')}${act('sentence','句子'+(g.due?' '+g.due:''),word?'':'on')}</div>`
-  const switcher=mini?act('main','','','panel-left-open','主窗口'):act('mini','','','panel-right-open','小窗复习')
-  const title=home?bar('<h2>今日复习</h2>',act('manage','全部','link','arrow-up-right')):mini?'':bar('<h1>词句复习</h1>',act('assessment','词汇量测评','outline','chart-no-axes-column'))
+  const switcher=act('mini','','','panel-right-open','小窗复习')
+  const title=home?bar('<h2>今日复习</h2>',act('manage','全部','link','arrow-up-right')):bar('<h1>词句复习</h1>',act('assessment','词汇量测评','outline','chart-no-axes-column'))
   const settings=main?`<div class="rvSettings">${word?act('books',w.book.name,'outline','book-open')+select('mode','答题方式',[['brush','刷词'],['choice','四选一']],w.mode):''}${select('memory_mode','复习排期',[['fsrs','FSRS'],['simple','固定间隔']],w.memory_mode)}${act('browse',word?'浏览单词':'已收句子','link','list')}</div>`:''
   const info=word?`${esc(w.book.name)} · 到期 ${w.due}　已学 ${w.learned} / ${w.total}`:`已收录 ${g.total} 句 · 待练 ${g.due} 句`
   const mainCard=word?wordPanel():sentencePanel()
@@ -157,17 +233,22 @@ window.mountReview=function(host,layout){
   got=null;open=false;trial=null;guess=null;hinted=hint=showCN=plain=false;retry=null
  }
  async function update(key=null){
-  kind=tab()
+  if(!mini)kind=tab()
   const n=++seq
-  const result=await Promise.all([memory(kind==='word'?'next':'status'),grammar(kind==='sentence'?'next':'status',key?{key}:{})])
+  const result=await Promise.all([
+   kind==='word'?memory('next'):mini?w||{}:memory('status'),
+   kind==='sentence'?grammar('next',key?{key}:{}):mini?{}:grammar('status')
+  ])
   if(!mounted()||n!==seq)return
-  ;[w,g]=result;reset();draw()
+  ;[w,g]=result
+  if(lastWord?.revision!==w.revision)lastWord=null
+  reset();draw()
  }
  async function sync(){
   if(self.busy||!w||got||trial||retry)return
   try{
    const state=kind==='word'?await memory('status'):await grammar('next')
-   if(mounted()&&!self.busy&&!got&&(kind!==tab()||(kind==='word'?w.revision!==state.revision||w.due!==state.due:g.card?.token!==state.card?.token)))await update()
+   if(mounted()&&!self.busy&&!got&&((!mini&&kind!==tab())||(kind==='word'?w.revision!==state.revision||w.due!==state.due:g.card?.token!==state.card?.token)))await update()
   }catch{}
  }
  async function settings(params){
@@ -263,9 +344,15 @@ window.mountReview=function(host,layout){
   const isWord=kind==='word'
   switch(cmd){
    case 'word':case 'sentence':
+    if(mini){kind=cmd;return update()}
     localStorage.setItem('review:tab',cmd);return update()
    case 'manage':go('review');return
-   case 'mini':case 'main':desktopAction(cmd);return
+   case 'manageWord':localStorage.setItem('review:tab','word');desktopAction('review');return
+   case 'mini':localStorage.setItem('review:miniRequest',kind);desktopAction(cmd);return
+   case 'main':desktopAction(cmd);return
+   case 'pin':pinned=!pinned;localStorage.setItem('review:pin',pinned?'1':'0');break
+   case 'wide':wide=!wide;break
+   case 'close':if(native)desktopAction('mini:close');else window.close();return
    case 'locate':return locateSource(sourceList[+value])
    case 'books':return books()
    case 'browse':return browse()
@@ -275,12 +362,15 @@ window.mountReview=function(host,layout){
    case 'answer':{
     const params=w.card.mode==='choice'?{choice:value==='skip'?null:+value}:{feedback:value}
     w=await memory('answer',{token:w.card.token,...params});got=w.result
+    lastWord={review_id:got.review_id,revision:w.revision}
     changed('word');break
    }
    case 'undo':case 'correct':{
     if(isWord){
-     w=await memory(cmd,{review_id:got.review_id,revision:w.revision})
+     w=await memory(cmd,{review_id:got?.review_id||lastWord?.review_id,revision:w.revision})
      got=w.result;open=false;changed(kind)
+     lastWord=got?{review_id:got.review_id,revision:w.revision}:null
+     if(mini&&cmd==='correct')return next()
     }else{
      const rating=got.rating==='Again'?(hinted?'Hard':'Good'):'Again'
      const res=await grammar(cmd,{token:g.card.token,rating})
@@ -338,6 +428,10 @@ window.mountReview=function(host,layout){
    root.querySelectorAll('select').forEach(el=>el.disabled=false)
    const msg=root.querySelector('.rvError')
    if(msg?.textContent==='正在准备…')msg.textContent=''
+   if(pending.size){
+    const todo=[...pending];pending.clear()
+    for(const which of todo)refresh(which)
+   }
   }
  }
  root.onclick=e=>{
@@ -347,6 +441,15 @@ window.mountReview=function(host,layout){
  }
  root.onchange=e=>{if(e.target.dataset.setting)guard(()=>settings({[e.target.dataset.setting]:e.target.value}))}
  root.innerHTML='<small>正在读取复习进度…</small>'
+ if(mini){
+  kind=localStorage.getItem('review:miniRequest')==='sentence'?'sentence':'word'
+  localStorage.removeItem('review:miniRequest')
+  root.onpointerdown=e=>{
+   if(native&&!e.button&&e.target.closest('.miniBar')&&!e.target.closest('button')){
+    e.preventDefault();desktopAction('mini:drag')
+   }
+  }
+ }
  guard(update)
 }
 })()

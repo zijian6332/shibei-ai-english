@@ -1,4 +1,5 @@
 # Run with Windows PowerShell or pwsh. The local SDK cache can also be supplied offline.
+param([ValidatePattern('^[a-zA-Z0-9.-]+\.exe$')][string]$OutputName='Shibei.exe')
 $ErrorActionPreference='Stop'
 $version='1.0.4402.50'
 $checksum='CE932A5FC2E49A050839434EEC3D31F8FF0B7CB8E2FFCC79CB541B256F4B1F2B'
@@ -33,9 +34,9 @@ try {
 $csc=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $icon=Join-Path $PSScriptRoot '..\desk\static\shibei.ico'
 & $csc /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 `
-    "/out:$bin\Shibei.exe" "/win32icon:$icon" "/win32manifest:$PSScriptRoot\desktop.manifest" `
+    "/out:$bin\$OutputName" "/win32icon:$icon" "/win32manifest:$PSScriptRoot\desktop.manifest" `
     /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll /reference:System.Security.dll `
     "/reference:$bin\Microsoft.Web.WebView2.Core.dll" "/reference:$bin\Microsoft.Web.WebView2.WinForms.dll" `
-    "$PSScriptRoot\Backend.cs" "$PSScriptRoot\Desktop.cs" "$PSScriptRoot\Window.cs"
+    "$PSScriptRoot\Backend.cs" "$PSScriptRoot\Desktop.cs" "$PSScriptRoot\Window.cs" "$PSScriptRoot\Mini.cs"
 if($LASTEXITCODE -ne 0){throw 'Desktop build failed.'}
-Get-Item -LiteralPath "$bin\Shibei.exe" | Select-Object FullName,Length,LastWriteTime
+Get-Item -LiteralPath "$bin\$OutputName" | Select-Object FullName,Length,LastWriteTime

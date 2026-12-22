@@ -437,7 +437,7 @@ async function act(el){
  break
  case 'go':if(dialog.contains(el))dialog.close();go(id);break
  case 'settings':settings();break
- case 'mini':desktopAction('mini');break
+ case 'mini':localStorage.setItem('review:miniRequest','word');desktopAction('mini');break
  case 'asr':case 'asrFull':
  el.disabled=true
  try{

@@ -22,7 +22,7 @@ from urllib.request import build_opener, ProxyHandler
 from playwright.sync_api import sync_playwright
 
 HERE = Path(__file__).resolve().parent
-EXE = HERE / "bin/Shibei.exe"
+EXE = HERE / "bin" / os.environ.get("SHIBEI_TEST_EXE","Shibei.exe")
 TOKEN = secrets.token_hex(32)
 checks = []
 external = []
@@ -122,10 +122,10 @@ def verify(browser):
     mini = active.value
     mini.set_default_timeout(12000)
     mini.wait_for_function("location.hash==='#mini' && window.ready")
-    main.wait_for_function("!!window.stowed")
+    assert not main.evaluate("!!window.stowed")
     mini.evaluate("window.chrome.webview.postMessage('review')")
     main.wait_for_function("location.hash==='#review'")
-    mini.wait_for_function("!!window.stowed")
+    assert not mini.evaluate("!!window.stowed")
     command("mini")
     target = {"id":"资料", "index":3, "query":"a&b # 10%"}
     mini.evaluate("o=>window.chrome.webview.postMessage('locate:'+encodeURIComponent(JSON.stringify(o)))", target)

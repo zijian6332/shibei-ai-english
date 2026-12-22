@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -84,12 +85,12 @@ namespace Shibei {
         readonly Backend service;
         readonly Icon appIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         ReaderWindow main, mini;
-        string pending;
+        readonly List<string> pending = new List<string>();
         bool ready, closing;
 
         internal Shell(Backend service, string group, string first) {
             this.service = service;
-            pending = first;
+            pending.Add(first);
             sink.InvokeCommand = Dispatch;
             sink.CreateControl();
             for (int i = 0; i < Commands.Length; i++) {
@@ -103,7 +104,7 @@ namespace Shibei {
             bool mainKey = !service.Isolated && sink.Bind(1, Keys.B);
             bool miniKey = !service.Isolated && sink.Bind(2, Keys.R);
             menu.Items.Add("打开拾贝" + (mainKey ? "     Ctrl+Alt+B" : ""), null, delegate { Dispatch("main"); });
-            menu.Items.Add("显示或隐藏复习小窗" + (miniKey ? "     Ctrl+Alt+R" : ""), null, delegate { Dispatch("toggle"); });
+            menu.Items.Add("展开或收起刷词小窗" + (miniKey ? "     Ctrl+Alt+R" : ""), null, delegate { Dispatch("toggle"); });
             menu.Items.Add("进入复习", null, delegate { Dispatch("review"); });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("退出拾贝", null, delegate { Dispatch("exit"); });
@@ -118,12 +119,14 @@ namespace Shibei {
             Application.Idle -= Start;
             try {
                 await Task.Run((Action)service.Start);
-                if (pending == "exit") { ExitThread(); return; }
+                if (pending.Contains("exit")) { ExitThread(); return; }
                 var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(service.Data, "WebView"));
+                if (pending.Contains("exit")) { ExitThread(); return; }
                 main = new ReaderWindow(service, env, false, appIcon, Dispatch, Failure);
                 mini = new ReaderWindow(service, env, true, appIcon, Dispatch, Failure);
                 ready = true;
-                Dispatch(pending);
+                foreach (var request in pending) Dispatch(request);
+                pending.Clear();
             } catch (Exception ex) { Failure(ex); }
         }
         void Failure(Exception ex) {
@@ -135,14 +138,19 @@ namespace Shibei {
         }
         void Dispatch(string command) {
             if (closing) return;
-            if (!ready) { pending = command == "toggle" ? "mini" : command; return; }
+            if (!ready) {
+                // Keep the most recent request for each window while the service boots.
+                if (pending.Contains("exit")) return;
+                if (command == "toggle") command = "mini";
+                pending.RemoveAll(p => (p == "mini") == (command == "mini"));
+                pending.Add(command);
+                return;
+            }
             if (command == "exit") { Quit(); return; }
-            if (command == "toggle" && mini.Visible) { mini.Stow(); return; }
+            if (command == "toggle" && mini.Visible) { mini.Retract(); return; }
             if (command == "mini" || command == "toggle") {
-                main.Stow();
                 mini.Open("mini");
             } else {
-                mini.Stow();
                 main.Open(command == "main" ? "" : command);
             }
         }

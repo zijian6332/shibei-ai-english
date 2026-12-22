@@ -3,7 +3,10 @@
 在 Windows x64 上运行 `tools/desktop/bin/Shibei.exe`。保留项目目录结构，程序会读取同一目录树中的 `tools/desk`、`tools/bin` 和学习资料。
 
 - 双击程序或按 Ctrl + Alt + B 回到主窗口。
-- 按 Ctrl + Alt + R 切换复习小窗。拖动标题栏可以换到另一侧，也能拖边框调整大小。快捷键已被别的软件占用时，托盘菜单只显示可用的组合。
+- 双击桌面「拾贝 · 背单词」可单独启动小窗。拾贝已运行时，按 Ctrl + Alt + R 展开或收起小窗。主窗口能继续播视频。组合键被占用时可用托盘菜单。
+- 从顶部空白处拖到任一屏幕边缘，移开鼠标后收成一条蓝色短边。碰到短边就能继续看刚才的卡片。点图钉固定，拖离屏幕边缘可悬浮。点「×」会同时关闭小窗和边条。
+- 在小窗里，Enter 表示认识，M 表示模糊，空格表示不认识。看到释义后按 Enter 看下一词，Z 把刚才的「认识」或「模糊」改为「不认识」，Ctrl + Z 撤销。四选一用 1 至 4。仅碰边展开时不会抢走其他应用的键盘焦点，想用键盘可点一下卡片空白处，或通过快捷键唤出。
+- 「+」展开查看语境，「句」进入语法复习，「词」返回刷词。换词书、答题方式或排期请在主窗口的「词句复习」里设置。两个窗口共用一份记录。
 - 点窗口的关闭按钮会收进托盘。要彻底退出，右击托盘图标并选择「退出拾贝」。正常退出时只通知本次启动的后台服务停止。
 - 同一个用户在同一端口只运行一个桌面程序。启动参数支持 `--main`、`--mini`、`--review` 和 `--exit`。
 
@@ -35,6 +38,6 @@
 
 ## 真实资料复测
 
-在项目根目录运行 `tools/.venv/Scripts/python.exe tools/desktop/verify-learning.py <备份目录>`。目录应含 `desk.sqlite` 和 `userdata`。脚本使用临时副本和独立端口，启动真实 WebView2 桌面窗口并验证双窗、单词、语法和视频控制。需要已缓存的 Code.org 神经网络示例。开发时可加 `--screenshots <输出目录>`。
+在项目根目录运行 `tools/.venv/Scripts/python.exe tools/desktop/verify-learning.py <备份目录>`。目录应含 `desk.sqlite` 和 `userdata`。脚本使用临时副本和独立端口，启动隐藏的 WebView2 桌面窗口并验证双窗、单词、语法和视频控制。贴边测试向本次测试的窗体发送 Windows 移动和鼠标消息，不移动用户的鼠标。需要已缓存的 Code.org 神经网络示例。开发时可加 `--screenshots <输出目录>`。
 
 如需恢复本机字幕组件，运行 `tools/desktop/bin/runtime/python.exe tools/desk/transcribe.py --install`。Whisper.cpp、base.en 和许可文件单独放在 `bin/asr`。只有安装命令需要下载，识别时只读本机媒体。构建前请准备 `tools/bin/ffmpeg.exe`。打印讲义通过本机 Edge 或 Chrome 的无界面模式生成 PDF。
