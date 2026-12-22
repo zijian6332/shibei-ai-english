@@ -1,0 +1,62 @@
+.wordCard{
+ --wc-blue:#3456d9;--wc-tint:#f0f4ff;--wc-muted:#6a778d;
+ padding:16px 19px 14px;color:#1d273c;text-align:left;overflow-wrap:anywhere;
+ font:14px/1.55 "Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif
+}
+.wordCard,.wordCard *{box-sizing:border-box}
+.wordCard svg{width:17px;height:17px;stroke-width:1.8;flex:none;pointer-events:none}
+.wordCard button{font:inherit;color:inherit}
+.wordCard button{cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;line-height:1.4;border:0;background:none;padding:8px 10px;border-radius:8px;transition:background .14s,color .14s;white-space:nowrap}
+.wordCard button:hover{background:var(--wc-tint);color:var(--wc-blue)}
+.wordCard button:disabled{opacity:.55;cursor:default}
+.wordCard button:focus-visible{outline:2px solid #6f87e9;outline-offset:2px}
+.wordCard .wcRow,.wordCard .wcName,.wordCard .actions{display:flex;align-items:center;gap:7px}
+.wordCard .wcName{flex:1;min-width:0;flex-wrap:wrap}
+.wordCard .wcPronounce{display:inline-flex;align-items:center;gap:5px;min-width:0;max-width:100%}
+.wordCard .wcPronounce button{flex:none}
+.wordCard .wcRow h2{max-width:100%;margin:0;color:#132039;font-size:23px;font-weight:700;letter-spacing:-.4px;line-height:1.4;overflow-wrap:anywhere}
+.wordCard .ipa{font-size:15px;color:#6d798e;font-family:"Segoe UI","Arial",sans-serif}
+.wordCard .wcSpacer{flex:1}
+.wordCard .small{color:var(--wc-muted);padding:5px}
+.wordCard .small.speak{color:var(--wc-blue)}
+.wordCard .small.speak.playing{background:var(--wc-tint)}
+.wordCard .mean{display:flex;align-items:flex-start;margin:12px 0 14px;gap:6px;font-size:16px;line-height:1.65}
+.wordCard .wcSense{display:flex;align-items:flex-start;gap:6px}
+.wordCard .pos{color:#566789;font:italic 15px Georgia,serif;margin-top:4px;white-space:nowrap}
+.wordCard .mean strong{font-weight:550}
+.wordCard .mainmean{flex:1;min-width:0;line-height:1.6}
+.wordCard .aiLabel{color:var(--wc-blue);display:inline-flex;gap:5px;font-weight:550;align-items:center;font-size:13px;white-space:nowrap;padding-top:2px}
+.wordCard .note{background:#f5f7ff;padding:11px 13px;border-radius:9px;margin:6px 0 14px;color:#465478;font-size:14px;line-height:1.65}
+.wordCard .actions{gap:6px;border-top:1px solid #e6eaf2;padding:13px 0 0;justify-content:flex-start;margin:0;flex-wrap:wrap}
+.wordCard .actions button{padding:8px 10px;font-weight:500;font-size:14px}
+.wordCard .tint{color:var(--wc-blue);background:var(--wc-tint)}
+.wordCard .primary{background:var(--wc-blue);color:white}
+.wordCard .primary:hover{background:#2343c1;color:white}
+.wordCard button.saved,.wordCard button.saved:hover{background:#e8f7f0;color:#14765b;opacity:1}
+.wordCard .saved svg{fill:transparent}
+.wordCard .plain{color:#475775}
+.wordCard .subtle{font-size:13px;color:var(--wc-muted)}
+.wordCard .revert{margin-top:6px}
+.wordCard .revert button{font-size:13px}
+.wordCard .def{font-size:16px;padding:2px 4px;font-weight:500;white-space:normal}
+.wordCard .def[aria-pressed=true]{color:#2752c7;background:#e9efff;box-shadow:inset 0 -2px 0 #5674d5}
+.wordCard .sep{color:#c3cad9;font-size:13px;font-weight:400}
+.wordCard .wcError{font-size:13px;color:#a94535;margin:5px 0 10px}
+@media(max-width:720px){
+ .wordCard{padding:13px 14px}
+ .wordCard .wcRow h2{font-size:20px}
+ .wordCard .actions{gap:3px}
+ .wordCard .actions button{padding:7px;font-size:13px}
+ .wordCard .ipa{font-size:14px}
+ .wordCard .mean{margin:8px 0 11px}
+ .wordCard .def{font-size:15px;padding:2px 3px}
+}
+@media(max-width:450px){
+ .wordCard .wcRow{gap:3px}
+ .wordCard .actions{gap:2px}
+ .wordCard .actions button{font-size:12.5px;padding:8px 7px}
+ .wordCard .actions button svg{width:14px}
+}
+.wordCard .bankStatus{display:flex;gap:4px;align-items:center;color:#15715b;font-size:12px;margin-top:5px}
+.wordCard .bankStatus svg{width:14px;height:14px}
+.wordCard .wcSense .aiLabel+.pos{margin-top:3px}

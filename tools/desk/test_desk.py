@@ -61,16 +61,16 @@ def check(root):
             p.wait_for_timeout(360)
             shot('play')
             p.locator('#caption button').first.click()
-            p.wait_for_selector('#pop')
-            p.fill('[name=meaning]','临时释义')
-            submit()
+            p.locator('.wordCard [data-a=save]').click()
+            p.wait_for_selector('.wordCard .saved')
+            p.locator('.wordCard [data-a=close]').click()
             assert len(s.words())==1
             assert s.clip_sync.ARCHIVE.read_bytes()==s.clip_sync.BOOK.read_bytes()
             import sys
             sys.path.insert(0,str(s.clip_sync.APP.parents[2]/'vocab-app/app'))
             from linguaclip_book import ClipBook
             clip=ClipBook(root)
-            assert clip.entries[0]['s']=='临时释义' and clip.entries[0]['context']
+            assert clip.entries[0]['s']==s.words()[0]['meaning'] and clip.entries[0]['context']
             print('media/word',s.words()[0]['word'],s.lookup("artificial")["meaning"])
             for kind in ('学习记录','灵感'):
                 p.select_option('#kind',label=kind)

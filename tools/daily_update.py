@@ -242,9 +242,9 @@ def main():
         media=[json.loads(r[0]) for r in c.execute("SELECT data FROM items WHERE json_extract(data,'$.kind')='播客' AND done=0")]
     lines=["# 今日听力 · "+day,""]
     if picked:
-        lines.extend(["## "+picked['title'],"",row["why"],"","[打开拾听](http://127.0.0.1:18762/) · [原始链接]("+picked['url']+")",""])
-    else:lines.extend(["暂时没有可用的听力推荐。可在拾听里搜索或打开已有资料。",""])
-    lines+=["## 播客链接","","仅保留链接。需要时在拾听搜索节目标题，点击「下载并播放」。",""]
+        lines.extend(["## "+picked['title'],"",row["why"],"","[打开拾贝](http://127.0.0.1:18762/) · [原始链接]("+picked['url']+")",""])
+    else:lines.extend(["暂时没有可用的听力推荐。可在拾贝里搜索或打开已有资料。",""])
+    lines+=["## 播客链接","","仅保留链接。需要时在拾贝搜索节目标题，点击「下载并播放」。",""]
     for x in sorted(media,key=lambda x:x.get('date',''),reverse=True)[:5]:
         if x.get('url'):lines.append(f"- {x['source']} · [{x['title']}]({x['url']})")
     report="\n".join(lines)+"\n"

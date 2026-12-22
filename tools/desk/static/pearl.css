@@ -1,0 +1,20 @@
+#sidebarNav{display:contents}
+#pearlLogo{display:grid;place-items:center;flex:none;padding:0;border-radius:11px;background:transparent;transition:none}
+#pearlLogo svg{display:block;width:42px;height:42px;pointer-events:none}
+#pearlLogo .pearlGlow,#pearlLogo .pearlLight,#pearlLogo .pearlSpark{opacity:0}
+@media (prefers-reduced-motion:no-preference){
+ #pearlLogo .shellFan{transform-origin:64px 86px;transition:transform .48s cubic-bezier(.22,.65,.3,1)}
+ #pearlLogo .shellLip{transform-origin:64px 102px;transition:transform .42s ease}
+ #pearlLogo .pearl{transform-origin:64px 85px;transition:transform .35s ease}
+ #pearlLogo .pearlGlow,#pearlLogo .pearlLight{transition:opacity .34s ease}
+ #pearlLogo.showPearl .shellFan{transform:translateY(-10px) scaleX(1.065)}
+ #pearlLogo.showPearl .shellLip{transform:translateY(3px) scaleX(1.12)}
+ #pearlLogo.showPearl .pearl{transform:translateY(-6px) scale(1.18);transition-delay:.07s}
+ #pearlLogo.showPearl .pearlGlow,#pearlLogo.showPearl .pearlLight{opacity:1;transition-delay:.08s}
+ #pearlLogo.showPearl .pearlSpark{transform-origin:85px 82px;animation:pearlSpark .7s .19s ease both}
+}
+@keyframes pearlSpark{
+ 0%{opacity:0;transform:translateY(4px) scale(.25) rotate(-28deg)}
+ 42%{opacity:1;transform:translateY(0) scale(1.06) rotate(0)}
+ 100%{opacity:0;transform:translateY(-6px) scale(.35) rotate(22deg)}
+}

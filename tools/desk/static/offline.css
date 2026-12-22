@@ -24,10 +24,6 @@
 .cueTools [data-act=grammar]:hover,.cue.current .cueTools [data-act=grammar]{background:#fff;color:var(--blue);box-shadow:0 0 0 1px #c6d1ee}
 .cue[data-act=sentence]{cursor:pointer}
 .cue:not(.current):hover{background:#f6f8ff}
-.sentenceExample{font-size:17px;line-height:1.55;background:#f2f5ff;color:#18346c;padding:13px 15px;border-radius:12px;overflow-wrap:anywhere}
-.syntax{display:grid;grid-template-columns:auto 1fr;gap:14px 16px;margin:18px 0 24px;line-height:1.65}
-.syntax dt{color:var(--blue);font-weight:600}
-.syntax dd{margin:0;overflow-wrap:anywhere}
 .studybar [data-act=loop]:disabled{cursor:not-allowed}
 .body .row:has([data-act=listenNow]),.body .row:has([data-act=play]){display:grid;grid-template-columns:1fr auto auto;gap:3px 7px}
 .body .row:has(.link) .space{display:none}

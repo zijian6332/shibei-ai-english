@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+ <defs>
+  <linearGradient id="sea" x1=".15" y1="0" x2=".82" y2="1"><stop stop-color="#30b9cb"/><stop offset=".48" stop-color="#246bdf"/><stop offset="1" stop-color="#4332bc"/></linearGradient>
+  <linearGradient id="shell" x2=".2" y2="1"><stop stop-color="white"/><stop offset="1" stop-color="#c9edff"/></linearGradient>
+  <radialGradient id="pearl" cx=".3" cy=".25" r=".82"><stop stop-color="#fffef7"/><stop offset=".45" stop-color="#ffe5af"/><stop offset="1" stop-color="#ffa762"/></radialGradient>
+ </defs>
+ <rect id="tile" x="2" y="2" width="124" height="124" rx="31" fill="url(#sea)"/>
+ <g id="fan">
+ <path d="M64 19Q75 19 80 27Q96 25 100 40Q114 44 111 60Q110 71 99 77L81 89Q81 67 64 67Q47 67 47 89L29 77Q18 71 17 60Q14 44 28 40Q32 25 48 27Q53 19 64 19" fill="url(#shell)"/>
+ <path d="M64 33V56 M45 38L52 59 M30 53L43 67 M83 38L76 59 M98 53L85 67" fill="none" stroke="#3478db" stroke-width="6.5" stroke-linecap="round"/>
+ </g>
+ <circle id="gem" cx="64" cy="85" r="12" fill="url(#pearl)"/>
+ <path id="lip" d="M39 95Q64 116 89 95" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round"/>
+</svg>

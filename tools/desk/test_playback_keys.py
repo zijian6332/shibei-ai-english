@@ -1,4 +1,5 @@
 """Test the served desktop player in an isolated Edge context without saving progress."""
+import os
 from playwright.sync_api import sync_playwright
 from urllib.parse import urlsplit
 
@@ -18,7 +19,7 @@ with sync_playwright() as w:
     errors=[]
     p.on('pageerror',lambda e:errors.append(str(e)))
     p.set_default_timeout(7000)
-    p.goto('http://127.0.0.1:18762/')
+    p.goto("http://127.0.0.1:"+os.getenv("STUDY_DESK_PORT","18762")+"/")
     p.locator('[data-act=play]').first.click()
     v=p.locator('video#player')
     p.wait_for_selector('.cue')
@@ -62,12 +63,14 @@ with sync_playwright() as w:
         if selector=='#note':assert p.input_value(selector)==' '
         if selector=='#speed':p.locator(selector).blur()
     p.locator('.cue .term').first.click()
-    p.wait_for_selector('#pop')
-    p.locator('dialog textarea').focus()
+    p.locator('.wordCard [data-a=save]').wait_for()
+    assert not p.locator('.wordCard [data-a=edit],.wordCard textarea').count()
+    # The focused player must not consume playback shortcuts through an open card.
+    v.focus()
     for k in ['ArrowLeft','ArrowRight','Space']:
         key(k);check(30)
-    assert p.locator('#wordDialog').is_visible()
-    p.locator('#wordDialog .dismiss').first.click()
+    assert p.locator('.wordCard').is_visible()
+    p.locator('.wordCard [data-a=close]').click()
     v.evaluate('v=>{v.focus();v.currentTime=2}')
     check(2);key('ArrowLeft');check(0)
     v.evaluate('v=>v.currentTime=v.duration-2')

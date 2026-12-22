@@ -27,6 +27,13 @@ def describe(x):
     else:x['offline']='仅链接'
     x["ready"]=bool(x.get('local') or x.get('sourcefile'))
 
+def usable_article(text):
+    # A successful HTTP response can still be a bot challenge or subscriber gate.
+    if not text or len(text.strip())<500:return False
+    return not re.search(r"(?im)^\s*(?:just a moment(?:\.\.\.|…)|enable javascript and cookies to continue|"
+                         r"verify you are human|(?:sign in|subscribe|log in) to (?:continue reading|read (?:the |this )?(?:full )?(?:story|article))|"
+                         r"this (?:story|article) is (?:only )?(?:available |accessible )?(?:to |for )(?:our )?(?:paid )?subscribers\b)",text)
+
 def article(x,path):
     import trafilatura
     def clean(url):
@@ -36,7 +43,7 @@ def article(x,path):
         parts=urlsplit(link)
         if parts.port not in (80,443,None):raise ValueError("不支持该地址")
         if not all(ip_address(row[4][0]).is_global for row in socket.getaddrinfo(parts.hostname,None)):
-            raise ValueError('需要公开网页地址')
+            raise ValueError('当前网络未能确认该网站的公网地址')
         return link
     from urllib.parse import urljoin
     url=x['url']
@@ -45,6 +52,8 @@ def article(x,path):
             if r.is_redirect:
                 url=urljoin(url,r.headers["Location"])
                 continue
+            if r.status_code in (401,402,403,429):
+                raise ValueError('来源暂未开放正文，请通过原文链接阅读')
             r.raise_for_status()
             if "html" not in r.headers.get("Content-Type","").lower():raise ValueError("来源未提供网页")
             data=bytearray()
@@ -54,7 +63,7 @@ def article(x,path):
             break
     else:raise ValueError('重定向过多')
     text=trafilatura.extract(bytes(data),url=url,include_comments=False,include_tables=True,favor_precision=True)
-    if not text or len(text)<500 or 'just a moment...' in text[:200].lower():
+    if not usable_article(text):
         raise ValueError('公开正文不足，已保留原链接和可用摘要')
     # Preserve the response as inert data, expose only plain text for offline reading.
     import gzip
@@ -64,8 +73,13 @@ def article(x,path):
 def ensure(x):
     if x.get('file') and exists(Path(x['file'])):return
     path=path_for(x)
-    if exists(path):return
+    def ready():
+        if not exists(path):return False
+        # A previous release may have cached a login prompt as the article.
+        return path.suffix!='.txt' or usable_article(path.read_text(encoding='utf8',errors='replace'))
+    if ready():return
     with locks[int(x["id"][:4],16)%len(locks)]:
+        if ready():return
         try:
             if shutil.disk_usage(lib.ROOT).free<4*1024**3:raise ValueError("磁盘空间不足 4 GB，暂停自动下载")
             if path and path.suffix=='.pdf':

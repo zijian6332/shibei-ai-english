@@ -1,10 +1,11 @@
 """Check the actual desktop UI, blocking all mutations and outside browser traffic."""
 from pathlib import Path
+import os
 from playwright.sync_api import sync_playwright
 import json
 OUT=Path(__file__).resolve().parents[2]/'04_学习记录/整句与语法验收'
 OUT.mkdir(exist_ok=True,parents=True)
-BASE='http://127.0.0.1:18762/'
+BASE="http://127.0.0.1:"+os.getenv("STUDY_DESK_PORT","18762")+"/"
 KEY='9a7cf64d78ef2b9c49c0221a'
 def control(r):
     if not r.request.url.startswith(BASE):return r.abort()
@@ -43,35 +44,35 @@ with sync_playwright() as w:
         v.evaluate("v=>v.pause()")
         shot('sentences')
         p.locator('#c3 [data-act=grammar]').click()
-        p.wait_for_selector('.syntax')
-        assert p.locator('.syntax dd').count()==3 and 'tools' in p.inner_text('.syntax')
-        assert '本地缓存' in p.inner_text('#grammarResult')
+        def diagram(i):
+            p.wait_for_selector('.scSyntax .scUnit',timeout=135000)
+            assert ''.join(''.join(p.locator('.scUnit').all_text_contents()).split())==''.join(rows[i][2].split())
+            assert p.locator('.scUnit.essential').count()>0
+            assert not p.locator('.scDetail').count()
+        diagram(3)
         shot('grammar')
-        act('practiceHere')
+        p.locator('[data-card-action=practice]').click()
         assert p.inner_text('.practice p')==rows[3][2]
         p.locator('#shadow [data-act=grammar]').click()
-        p.wait_for_selector('.syntax')
-        assert '本地缓存' in p.inner_text('#grammarResult')
-        act('close')
+        diagram(3)
+        p.locator('[data-card-action=close]').click()
         act('dual')
         p.wait_for_selector('#c3 .zh')
         assert p.locator('.zh').count()==len(rows)
         shot('practice')
         act('endShadow')
         p.locator('#c4 .term').first.click()
-        p.wait_for_selector('#pop')
-        assert rows[4][2] in p.inner_text('#pop')
-        p.locator('#pop [data-act=grammar]').click()
-        p.wait_for_selector('.syntax')
-        assert 'other things' in p.inner_text('.syntax') and rows[4][2]==p.inner_text('.sentenceExample')
+        p.locator('.wordCard [data-a=sentence]').click()
+        diagram(4)
         shot('long')
-        act('close')
-        p.locator('#c7').click(position={'x':4,'y':10})
-        p.wait_for_selector('[data-act=hearHere]')
-        assert p.inner_text('.sentenceExample')==rows[7][2]
-        p.locator('dialog [data-act=grammar]').click()
-        p.wait_for_selector('.syntax')
-        assert 'network' in p.inner_text('.syntax')
+        p.locator('[data-card-action=close]').click()
+        with p.expect_response(lambda r:r.url.endswith('/api/lesson') and r.request.post_data_json.get('index')==7) as lookup:
+            p.locator('#c7').click(position={'x':4,'y':10})
+        p.wait_for_selector('[data-card-action=play]')
+        # A cached diagram replaces the button asynchronously.
+        if not lookup.value.json().get('result') and lookup.value.request.post_data_json.get('cache_only'):
+            p.locator('[data-mode=grammar]').click()
+        diagram(7)
         assert not errors,errors
         print('PASS grammar via row, practice, word, sentence menu. Cached answers, bilingual and complete contexts OK.')
     except Exception:

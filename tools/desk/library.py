@@ -287,5 +287,6 @@ def refresh():
 
 if __name__ == "__main__":
     refresh()
-    import featured
-    featured.select(prepare=True)
+    import newspaper
+    issue=newspaper.publish()
+    print('AI Daily',issue['day'],len(issue['stories']),'stories')

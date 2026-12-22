@@ -1,0 +1,89 @@
+.emptyPaper{padding:80px 32px;display:grid;justify-items:center;gap:14px;text-align:center}
+.paperRow{display:flex;align-items:center;padding:6px 14px;border-bottom:1px solid var(--border)}
+.paperRow:last-child{border:0}
+.paperRow button:first-child{flex:1;white-space:normal;overflow-wrap:anywhere;text-align:left;gap:16px;justify-content:flex-start;font-size:16px;font-weight:600}
+.paperRow button:first-child svg{color:var(--blue);flex:none;width:22px;height:22px}
+.paperRow small{display:block;margin-top:4px;font-weight:400}
+.paperRow button:last-child{color:var(--muted)}
+#zoteroResults{overflow:auto;max-height:39vh}
+#zoteroResults button{white-space:normal;width:100%;text-align:left;justify-content:space-between;border-bottom:1px solid var(--border);padding:12px 9px}
+#zoteroResults span{overflow-wrap:anywhere}
+#zoteroResults small{white-space:nowrap}
+#zoteroResults button:disabled{cursor:default}
+#dialog:has(#zoteroResults){max-width:min(94vw,670px)}
+#dialog #pdfFile{display:none}
+body:has(#paperReader) #sidebar,body:has(#paperReader) #page>header{display:none}
+#page:has(#paperReader){margin:0}
+main:has(#paperReader){padding:0;max-width:none}
+#paperReader{display:grid;height:100dvh;grid-template-rows:auto minmax(0,1fr);background:#edf0f7}
+#paperReader [hidden]{display:none!important}
+.pdfTip button{color:var(--blue);padding:2px 5px}
+#paperCompose form{gap:5px}
+.paperToolbar,.paperToolbar .pages,.paperTabs{display:flex;align-items:center}
+.paperToolbar{background:white;gap:5px;padding:10px 16px;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.paperToolbar strong{margin:0 10px;flex:1;min-width:90px;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.paperToolbar .pages{gap:7px;padding-inline:10px;border-inline:1px solid var(--border)}
+.paperToolbar input{width:54px;text-align:center;padding:5px}
+.paperToolbar [data-tool=fit]{width:58px}
+.paperToolbar [data-tool=ocr]{background:var(--pale);color:var(--blue)}
+.paperDesk{display:grid;grid-template-columns:minmax(0,1fr) clamp(350px,30vw,470px);min-height:0}
+.pdfViewport{padding:16px max(12px,2.4vw) 32px;overflow:auto;overscroll-behavior:contain}
+.pdfCanvas{position:relative;background:#fff;box-shadow:0 2px 10px #172f531b;margin:auto;user-select:none}
+.pdfCanvas img{width:100%;display:block;pointer-events:none}
+.pdfWords{position:absolute;inset:0}
+.pdfWords span{position:absolute;cursor:text;color:transparent;font-size:1px;overflow:hidden;border-radius:2px;touch-action:none}
+.pdfWords span:hover{background:#4478ec29}
+.pdfWords span.marked{background:#ffe395;mix-blend-mode:multiply}
+.paperSide{display:flex;flex-direction:column;background:white;border-left:1px solid var(--border);min-height:0;min-width:0}
+.paperTabs{border-bottom:1px solid var(--border);padding:8px 16px;gap:6px}
+.paperTabs button{flex:1;color:var(--muted)}
+.paperTabs .on{background:var(--pale);color:var(--blue);font-weight:600}
+.paperScroll{flex:1;min-height:80px;overflow:auto;padding:18px;overscroll-behavior:contain}
+.paperGuide{background:#f3f6ff;border-radius:14px;padding:14px;margin-bottom:20px}
+.paperGuide p{color:var(--muted);font-size:13px;margin:3px 0 9px}
+#paperOutline button{text-align:left;justify-content:space-between;white-space:normal;width:100%;padding:8px;gap:10px}
+#paperOutline button span{flex:1;overflow-wrap:anywhere}
+#paperOutline button b{white-space:nowrap;font-size:12px;color:#5a6688}
+#paperOutline .focusPart b,.paperGuide button{color:#254eb5}
+.paperGuide button svg{width:15px;flex:none}
+#paperOutline .paperGuide button{padding:6px 0}
+#paperOutline>h3{margin:16px 0 6px;font-size:14px}
+#paperCompose{padding:12px 16px 14px;border-top:1px solid var(--border);overflow:auto;max-height:65%}
+#paperCompose textarea{display:block;width:100%;resize:vertical;line-height:1.55;padding:8px}
+#paperCompose form{padding:6px 9px 9px;border:1px solid #cad6ef;border-radius:12px}
+#paperCompose form textarea{border:0}
+#paperCompose form .row{justify-content:space-between;gap:4px}
+#paperCompose form button{padding:6px 12px}
+#paperCompose small,.pdfTip{font-size:12px;color:var(--muted)}
+#paperCompose .paperError{color:#b04234;overflow-wrap:anywhere}
+.pdfTip{margin-bottom:9px}
+#paperTurns button{color:var(--blue);background:var(--pale);padding:5px 8px;font-size:13px;gap:4px}
+#paperTurns button:hover{background:#d9e5ff}
+#paperTurns svg{width:15px;height:15px}
+#pdfSelection{position:fixed;z-index:12;background:white;border:1px solid #d7deee;border-radius:15px;box-shadow:0 13px 35px -8px #263c752a,0 2px 6px #1d37600a;padding:0;overflow-wrap:anywhere}
+#pdfSelection[data-edge=below]::before,#pdfSelection[data-edge=above]::before{content:"";position:absolute;left:var(--pdf-arrow);height:13px;width:13px;top:-8px;background:white;border-left:1px solid #d7deee;border-top:1px solid #d7deee;border-radius:2px 0 0;transform:translateX(-50%) rotate(45deg);pointer-events:none}
+#pdfSelection[data-edge=above]::before{top:auto;bottom:-8px;transform:translateX(-50%) rotate(225deg)}
+#pdfSelection>.studyCardHost,#pdfSelection>.paperToolPane{border-radius:inherit;position:relative;overflow:auto;overscroll-behavior:contain}
+.paperToolPane{padding:13px 16px 15px}
+.paperToolPane form,.paperToolPane .row{gap:7px}
+.paperToolPane textarea{display:block;width:100%;resize:vertical}
+.paperToolPane button{padding:5px 8px;font-size:13px;gap:4px}
+.paperToolPane small{font-size:12px}
+.paperToolPane .turn{margin:0 0 6px}
+.paperToolPane blockquote{margin:3px 0 0;max-height:100px;overflow:auto;padding:7px 10px;background:#f4f6fb;border-radius:8px;font:15px/1.55 Georgia,"Microsoft YaHei",serif}
+#paperOutline .atPart{background:var(--pale);color:var(--blue)}
+.pdfWords span.paperHeading:not(.marked){animation:paperHeadingFlash 3s ease-out}
+@keyframes paperHeadingFlash{0%,60%{background:#ffbe136b}100%{background:transparent}}
+.turn{margin:0 0 20px;overflow-wrap:anywhere}
+.turn p{margin:9px 0;white-space:pre-line;line-height:1.75}
+.turn blockquote{margin:0 0 10px;padding:8px 12px;background:#f4f6fb;border-radius:10px;max-height:94px;overflow:auto}
+@media(max-width:820px){
+ .paperToolbar{gap:0;padding:5px;font-size:13px}
+ .paperToolbar button{padding:6px}
+ .paperToolbar strong{display:none}
+ .paperDesk{grid-template-columns:1fr;grid-template-rows:minmax(0,52%) minmax(0,48%)}
+ .paperTabs{padding:2px 8px}
+ .paperSide{overflow:auto}
+ .paperScroll{padding:8px 14px}
+ #paperCompose{max-height:none;flex:none;padding:6px}
+}

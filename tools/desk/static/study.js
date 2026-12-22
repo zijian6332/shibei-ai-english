@@ -1,6 +1,7 @@
 'use strict'
 let chinese=[],dual=false,turn=0,single=-1,readTimer,stream,recorder,recordURL='',drill=-1
 function resetLesson(){
+ window.StudyCards?.close()
  captionMode='en'
  turn++;chinese=[];dual=false;drill=single=-1;clearInterval(readTimer)
  stopVoice();if(recordURL)URL.revokeObjectURL(recordURL);recordURL=''
@@ -109,30 +110,26 @@ function drillLine(p,i){
  $('#shadow [data-act=takeNext]').insertAdjacentHTML('afterend',btn('grammar','book-open','语法分析',i,'outline'))
  icons()
 }
-function sentenceMenu(p,i){
- if(!lines[i])return
- p.pause()
- modal('整句练习 · '+fmt(lines[i][0]),'<p class="sentenceExample">'+esc(lines[i][2])+'</p><div class="row">'+
-  btn('hearHere','play','听整句',i,'outline')+btn('practiceHere','mic','跟读',i,'outline')+
-  btn('grammar','book-open','语法分析',i,'soft')+'</div>')
-}
-async function analyzeGrammar(p,i){
- const line=lines[i]
- if(!line)return toast('请先选择一句字幕')
- p.pause()
+function videoOptions(i){
+ if(!lines[i])return {}
  const id=current
- modal('语法分析 · '+fmt(line[0]),'<p class="sentenceExample">'+esc(line[2])+'</p><div id="grammarResult">正在找句子主干…</div>')
- const box=$('#grammarResult')
- try{
-  const {result,cached}=await api('lesson',{id,index:i,unit:'sentence',mode:'grammar'})
-  if(!box.isConnected||current!==id||!dialog.open)return
-  box.innerHTML='<dl class="syntax">'+[['主干',result.core],['难点',result.point],['句意',result.meaning]].map(([name,value])=>
-   '<dt>'+name+'</dt><dd>'+esc(value)+'</dd>').join('')+'</dl><div class="row"><small>'+(cached?'本地缓存':'AI 生成 · 已缓存')+'</small><div class="space"></div>'+
-   btn('hearHere','play','听整句',i,'outline')+btn('practiceHere','mic','跟读',i,'soft')+'</div>'
-  icons()
- }catch(e){
-  if(box.isConnected)box.innerHTML='<div class="error">分析暂不可用，未缓存的句子需要联网。</div>'+btn('grammar','','重试',i,'outline')
+ return {index:i,
+  analyze:(mode,cache_only,upgrade)=>api('lesson',{upgrade,id,index:i,mode,unit:'sentence',single:true,cache_only}),
+  onPlay(practice){
+   StudyCards.close()
+   const p=$('#player')
+   if(!p||current!==id)return
+   if(practice){
+    drillLine(p,i)
+    $('#shadow').scrollIntoView({block:'nearest'})
+   }else advance(p,i,true).catch(e=>toast(e.message))
+  }
  }
+}
+function sentenceMenu(p,i,el,autoAnalyze=false){
+ if(!lines[i])return toast('请先选择一句字幕')
+ p.pause()
+ StudyCards.popup(el,{kind:'sentence',id:current,text:lines[i][2],autoAnalyze,...videoOptions(i)})
 }
 async function recordVoice(p,el){
  if(recorder){stopVoice();return}

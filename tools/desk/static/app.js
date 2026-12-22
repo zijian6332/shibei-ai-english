@@ -8,7 +8,7 @@ const bar=(l,r='')=>`<div class="bar">${l}${r}</div>`
 const fmt=t=>[Math.floor(t/60),Math.floor(t%60)].map(v=>String(v).padStart(2,'0')).join(':')
 const kinds=['视频','播客','博客','资讯'], levels={beginner:'入门',intermediate:'进阶',advanced:'挑战'}
 const symbols={'视频':'film','播客':'headphones','论文':'file-text','博客':'notebook-text','资讯':'newspaper'}
-const tabs={today:['house','今日学习'],daily:['sparkles','AI 前沿'],all:['library-big','资料库'],star:['star','我的收藏']}
+const tabs={today:['house','今日学习'],daily:['sparkles','AI 前沿'],papers:['book-open-text','论文精读'],all:['library-big','资料库'],star:['star','我的收藏']}
 let db,view='today',current='',filters={},timer,tick=0,lines=[],active=-1,loop=-1,scroll=0
 const byId=id=>db.items.find(x=>x.id===id)
 const group=id=>db.groups.find(x=>x.id===Number(id))
@@ -27,22 +27,81 @@ async function api(route,data){
  const d=await res.json();if(!res.ok)throw Error(d.error);return d
 }
 async function load(){db=await api('state')}
+const sidebarToggle=$('#toggle'),drawerWidth=matchMedia('(max-width:940px)')
+const sidebarKey='shibei:sidebar-collapsed'
+let compactSidebar=false
+try{compactSidebar=localStorage.getItem(sidebarKey)==='1'}catch{}
+function syncSidebar(){
+ const drawer=drawerWidth.matches
+ const expanded=drawer?side.classList.contains('visible'):!compactSidebar
+ document.documentElement.classList.toggle('compactSide',!drawer&&compactSidebar)
+ const label=drawer?(expanded?'关闭菜单':'打开菜单'):(expanded?'收起侧栏':'展开侧栏')
+ sidebarToggle.setAttribute('aria-expanded',String(expanded))
+ sidebarToggle.setAttribute('aria-label',label)
+ sidebarToggle.title=label
+}
+function closeDrawer(){
+ side.classList.remove('visible')
+ syncSidebar()
+}
+sidebarToggle.onclick=()=>{
+ if(drawerWidth.matches)side.classList.toggle('visible')
+ else{
+  compactSidebar=!compactSidebar
+  try{localStorage.setItem(sidebarKey,compactSidebar?'1':'0')}catch{}
+ }
+ syncSidebar()
+}
+drawerWidth.addEventListener('change',closeDrawer)
+document.addEventListener('pointerdown',e=>{
+ if(side.classList.contains('visible')&&!dialog.open&&!side.contains(e.target)&&!sidebarToggle.contains(e.target))closeDrawer()
+})
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&side.classList.contains('visible')&&!document.querySelector('dialog[open],.scPopup')){
+  e.preventDefault();closeDrawer();sidebarToggle.focus()
+ }
+},true)
+syncSidebar()
+// Keep the logo mounted while navigation and study progress update.
+const pearlLogo=$('#pearlLogo')
+let pearlTimer
+function shinePearl(){
+ clearTimeout(pearlTimer)
+ pearlLogo.classList.add('showPearl')
+ pearlTimer=setTimeout(()=>pearlLogo.classList.remove('showPearl'),1050)
+}
+pearlLogo.addEventListener('pointerenter',e=>{
+ if(e.pointerType!=='mouse')return
+ clearTimeout(pearlTimer)
+ pearlLogo.classList.add('showPearl')
+})
+pearlLogo.addEventListener('pointerleave',e=>{
+ if(e.pointerType==='mouse')pearlLogo.classList.remove('showPearl')
+})
+pearlLogo.addEventListener('click',()=>{
+ if(!pearlLogo.classList.contains('showPearl'))shinePearl()
+ else for(const spark of pearlLogo.querySelector('.pearlSpark').getAnimations())spark.currentTime=0
+})
+if(!drawerWidth.matches)shinePearl()
+function groupTags(parent=null){
+ return db.groups.filter(g=>g.parent===parent).map(g=>btn('go','',g.name,'g'+g.id,'groupTag '+(view==='g'+g.id?'chosen':''),paths(g))+groupTags(g.id)).join('')
+}
 function nav(){
- function tab(k,name,i,count='',offset=0){
- return `<button class="nav ${view===k?'active':''}" style="padding-left:${14+offset}px" data-act="go" data-id="${k}" title="${esc(name)}">${icon(i)}<span>${esc(name)}</span><small>${count}</small></button>`}
- const tree=(p=null)=>db.groups.filter(g=>g.parent===p).map(g=>btn('go','',g.name,'g'+g.id,'groupTag '+(view==='g'+g.id?'chosen':''),paths(g))+tree(g.id)).join('')
- side.innerHTML=`<div class="brand"><div class="logo">${icon('audio-lines')}</div><div>拾听<small>AI 英语学习中心</small></div></div>`+
- Object.entries(tabs).map(([k,[i,l]])=>tab(k,l,i)).join('')+
- `<div class="subhead">我的合集${btn('group','plus','','','','新建合集')}</div><div class="tagList">${tree()}</div><div class="space"></div><div class="tools">
- <button class="nav" data-act="app" data-id="vocab">${icon('book-open')}vocab-app${icon('arrow-up-right')}</button>
- <button class="nav" data-act="settings">${icon('settings')}设置<span></span></button></div>`
+ function tab(k,name,i){
+  return `<button class="nav ${view===k?'active':''}" data-act="go" data-id="${k}" title="${esc(name)}" aria-label="${esc(name)}"${view===k?' aria-current="page"':''}>${icon(i)}<span>${esc(name)}</span></button>`
+ }
+ $('#sidebarNav').innerHTML=Object.entries(tabs).map(([k,[i,l]])=>tab(k,l,i)).join('')+
+ btn('collections','folders','','','nav collectionsButton'+(view.startsWith('g')?' active':''),'我的合集')+
+ `<div class="subhead">我的合集${btn('group','plus','','','','新建合集')}</div><div class="tagList">${groupTags()}</div><div class="space"></div><div class="tools">
+ <button class="nav" data-act="app" data-id="vocab" title="vocab-app" aria-label="打开 vocab-app">${icon('book-open')}<span>vocab-app</span>${icon('arrow-up-right')}</button>
+ <button class="nav" data-act="settings" title="设置" aria-label="设置">${icon('settings')}<span>设置</span></button></div>`
 }
 function settings(){
  const failed=db.feeds.filter(f=>f.error).length
  modal('设置','<div class="settingsLinks">'+
  btn('feeds','rss','管理订阅 · '+db.feeds.length+' 个来源'+(failed?' · '+failed+' 个异常':''))+
  btn('browse','folders','按来源与专栏浏览')+btn('refresh','refresh-cw','立即刷新订阅')+'</div>'+
- '<small>AI 前沿从近 30 天的订阅中按来源轮流取样，最多 48 条。DeepSeek 依据标题、摘要、来源和日期选出最多 10 条。不使用个人偏好，未启用思考模式。AI 不可用时会提示使用本地排序。</small>'+
+ '<small>AI 前沿每天出一期英文报纸。按近 14 天公开订阅的标题、摘要、日期和来源选稿，每版最多 6 条。仅手动选择「少看这类」影响未来排版。未启用思考模式。点开文章时才获取正文。</small>'+
  '<small>单词先查本地词典。点击 AI 释义、翻译、讲解或语法分析时，才会发送相关内容。生词确认保存后会同步到 vocab-app。</small>')
 }
 const star=x=>btn('star','star','',x.id,'tiny '+(x.star?'star':''),x.star?'取消收藏':'收藏')
@@ -128,7 +187,7 @@ function listing(){
  '<div class="row libPills">'+(g?'':pills)+(scope?btn('reset','x',scope,'','soft'):'')+'<div class="space"></div><small>'+found.length+' 条</small></div>'+
  '<div class="shelf">'+(found.map(libraryRow).join('')||'<div class="blank">'+(g?'在资料旁点击文件夹图标，即可加入合集。':view==='star'?'点击资料旁的星标即可收藏。':'暂无匹配资料')+'</div>')+'</div>'
 }
-function render(){nav();if(view==='daily')dailyStory();else if(view==='today')home();else listing();downloadStatus();icons()}
+function render(){nav();if(view==='papers'){paperShelf();icons();return}if(view==='daily')dailyStory();else if(view==='today')home();else listing();downloadStatus();icons()}
 function downloadStatus(){
  $('#queue')?.remove()
  if(current)return
@@ -140,7 +199,7 @@ function downloadStatus(){
  if(busy||errors.length||view==='all')content.prepend(box)
 }
 function leave(){playWhenReady='';resetLesson();const p=$('#player');if(p){p.onpause=p.ontimeupdate=p.onended=null;p.pause();persist(p)}current='';active=loop=-1;lines=[]}
-function go(v,f={}){leave();filters=f;search.value='';view=v;side.classList.remove('visible');render();window.scrollTo(0,0)}
+function go(v,f={}){leave();filters=f;search.value='';search.placeholder=v==='papers'?'搜索已导入的论文':'搜索资料、专栏或标签';view=v;closeDrawer();render();window.scrollTo(0,0)}
 
 function modal(title,body,submit,fn){
  dialog.innerHTML=bar('<h2>'+esc(title)+'</h2>',btn('close','x','','','tiny','关闭'))+'<form>'+body+'<div id="err" class="error"></div>'+(submit?'<div class="actions row">'+btn('close','','取消')+'<button class="primary" type="submit">'+esc(submit)+'</button></div>':'')+'</form>'
@@ -165,7 +224,7 @@ function edit(x){
  })
 }
 function add(){
- modal('添加资料',`<label>网址或本地媒体完整路径，每行一条<textarea name="url" rows="3" required placeholder="https://…&#10;D:\\视频\\lesson.mp4"></textarea></label>`+kindField+field('标题（批量添加时自动忽略）','title')+fields()+checks({groups:view.startsWith('g')?[+view.slice(1)]:[]})+
+ modal('添加资料',btn('paperAdd','file-text','导入论文 · Zotero 或本地 PDF','','soft')+`<label>网址或本地媒体完整路径，每行一条<textarea name="url" rows="3" required placeholder="https://…&#10;D:\\视频\\lesson.mp4"></textarea></label>`+kindField+field('标题（批量添加时自动忽略）','title')+fields()+checks({groups:view.startsWith('g')?[+view.slice(1)]:[]})+
  '<div class="checks"><label><input type="checkbox" name="grab">同时下载有权保存的视频或音频</label></div>','添加',async(d,f)=>{
  const urls=[...new Set(d.url.split(/\n/).map(t=>t.trim()).filter(Boolean))]
  if(!urls.length)throw Error('缺少地址')
@@ -213,6 +272,64 @@ const meta=x=>[x.kind,x.source,x.platform,x.series,x.date,...(x.tags||[])].filte
 const draft=()=> 'note:'+current
 function noteBox(){return `<details class="foldNote"><summary>随手记</summary><div class="panel notearea"><div class="row"><span class="glyph purple">${icon('gem')}</span><h3>写入 Obsidian</h3><div class="space"></div><select id="kind"><option>学习记录</option><option>灵感</option></select></div>
 <textarea id="note" placeholder="有什么收获，或者想试试的新想法？">${esc(localStorage.getItem(draft())||'')}</textarea><small>阅读记录 / 学习记录 / AI英语</small><div class="row">${btn('note','save','保存','','primary')}${btn('note','external-link','保存并打开','open','outline')}</div></div></details>`}
+function printButton(x,cls='outline'){
+ return !x.arxiv&&(playable(x)||['博客','资讯'].includes(x.kind))?btn('handout','printer','打印讲义',x.id,cls):''
+}
+function handoutDialog(x){
+ const media=playable(x),d=document.createElement('dialog')
+ const needsFile=()=>media?!x.subtitle&&!x.local&&x.kind==='视频':!x.sourcefile
+ $('#player')?.pause()
+ d.setAttribute('aria-label','打印讲义')
+ d.innerHTML='<div class="row"><h2 style="flex:1">打印讲义</h2><button aria-label="关闭">×</button></div><p></p>'+
+ '<p class="muted">A4 · '+(media?'按句排版，保留时间戳':'保留正文段落和小标题，不含网页图片')+'</p>'+
+ '<label><input type="checkbox" checked name="notes"> 右侧留笔记栏</label>'+
+ (x.zh?'　<label><input type="checkbox" name="zh"> 附上中文字幕</label>':'')+
+ '<p role="status" style="overflow-wrap:anywhere"></p><div class="row actions"><button class="outline">打开文件夹</button><button class="primary"></button></div>'
+ const [close,folder,make]=d.querySelectorAll('button'),status=d.querySelector('[role=status]')
+ d.querySelector('p').textContent=x.title
+ const notes=d.querySelector('[name=notes]'),zh=d.querySelector('[name=zh]')
+ let file
+ function reset(){
+  file=null;folder.style.display='none'
+  make.textContent=needsFile()?'下载并预览 PDF':'生成并预览 PDF'
+  make.disabled=media&&!x.subtitle&&!needsFile()
+  status.textContent=make.disabled?'缺少英文字幕，暂时无法制作讲义。':needsFile()?(media?'将下载这个视频。有英文字幕才能生成讲义。':'将先下载这篇文章的正文。'):'预览后按 Ctrl + P 打印。PDF 会自动保存到「05_打印讲义」。'
+ }
+ d.onchange=reset
+ close.onclick=()=>d.close()
+ d.onclose=()=>d.remove()
+ folder.onclick=()=>api('previewHandout',{name:file.name,folder:true}).catch(e=>status.textContent=e.message)
+ make.onclick=async()=>{
+  make.disabled=notes.disabled=true
+  if(zh)zh.disabled=true
+  try{
+   const id=x.id
+   if(needsFile()){
+    status.textContent='正在下载，关闭窗口后下载仍会继续。'
+    await api(media?'download':'archive',{id})
+    do{
+     await new Promise(resolve=>setTimeout(resolve,900))
+     if(!d.open)return
+     await load()
+    }while(running(id))
+    if(db.tasks[id]?.error)throw Error(db.tasks[id].error)
+    x=byId(id)
+    if(current===id&&$('#download')){$('#download').innerHTML=downloadBtn(x);icons()}
+   }
+   status.textContent='正在排版…'
+   if(!file)file=await api('handout',{id,notes:notes.checked,bilingual:!!zh?.checked})
+   if(!d.open)return
+   folder.style.display=''
+   make.textContent='再次打开 PDF'
+   status.textContent='已保存到 '+file.folder+'。在 PDF 预览中按 Ctrl + P 打印。'
+   await api('previewHandout',{name:file.name})
+  }catch(e){status.textContent=file?'已保存，请打开文件夹查看。':e.message}
+  finally{make.disabled=notes.disabled=false;if(zh)zh.disabled=false}
+ }
+ reset()
+ document.body.append(d)
+ d.showModal()
+}
 function downloadBtn(x){
  if(x.local)return btn('file','folder-open','定位文件',x.id,'outline')
  if(x.arxiv||['博客','资讯'].includes(x.kind))return sources(x)
@@ -225,11 +342,11 @@ async function detail(x,play,from=null){
  const media=x.kind==='视频'?'video':'audio'
  const video=x.local?`<${media} id="player" controls controlslist="nofullscreen" preload="metadata" aria-keyshortcuts="Space ArrowLeft ArrowRight" title="空格 暂停或继续 · ← 回退 5 秒 · → 快进 5 秒" src="/media/${x.id}"></${media}>`:''
  const transcript=x.subtitle?`<div class="panel">${bar('<h2>英文字幕</h2>','<small>点时间跳转 · 点词查询</small>')}<div class="transcript" id="cues"></div></div>`:''
- content.innerHTML=bar(btn('back','arrow-left','返回'),'<div class="row">'+star(x)+btn('edit','folder-plus','编辑与合集',x.id,'outline')+btn('done','check',x.done?'已完成':'标为完成',x.id,'soft')+(view==='daily'&&x.id===featuredId?nextStoryButton(x):'')+'</div>')+
+ content.innerHTML=bar(btn('back','arrow-left','返回'),'<div class="row">'+star(x)+btn('edit','folder-plus','编辑与合集',x.id,'outline')+btn('done','check',x.done?'已完成':'标为完成',x.id,'soft')+'</div>')+
  `<div class="study ${transcript?'':'solo'}"><div><div class="meta" id="meta">${esc(meta(x))}</div><h1 id="title">${esc(x.title)}</h1><div id="offlineStatus" class="row">${localBadge(x)}${x.ready?btn("file","folder-open","定位文件",x.id,"link"):""}</div>${stage(x,video)}
  ${x.subtitle?`${studyBar()}`:x.local?'<small>未找到对应字幕，播放器菜单可调整速度。</small>':''}
- ${playable(x)&&x.local?(view==='daily'&&x.id===featuredId?'<div class="row storyFooter">'+nextStoryButton(x)+'</div>':'<div id="coach">'+nextPick(x)+'</div>'):''}
- <div class="row controls">${!x.subtitle&&(x.summary||x.intro)?btn('explain','sparkles','AI 讲解','','soft'):''}${x.url?btn('open','external-link','打开原文',x.id,'outline'):''}<span class="row" id="download">${downloadBtn(x)}</span>${x.arxiv?btn('zotero','library','转入 Zotero',x.id,'primary'):''}</div>
+ ${playable(x)&&x.local?'<div id="coach">'+nextPick(x)+'</div>':''}
+ <div class="row controls">${!x.subtitle&&(x.summary||x.intro)?btn('explain','sparkles','AI 讲解','','soft'):''}${x.url?btn('open','external-link','打开原文',x.id,'outline'):''}${printButton(x)}<span class="row" id="download">${downloadBtn(x)}</span>${x.arxiv?btn('zotero','library','转入 Zotero',x.id,'primary'):''}</div>
  ${x.reason||x.intro?`<div class="panel"><h2>学习导读</h2><p class="prose">${esc(x.reason)}</p><p class="prose">${terms(x.intro||'')}</p>${(x.words||[]).map(w=>'<p>'+terms(w.word)+'　'+esc(w.meaning_zh)+'</p>').join('')}</div>`:''}
  ${x.summary?'<div class="panel"><h2>内容摘要</h2><p class="prose">'+terms(x.summary)+'</p></div>':''}</div>
  <div>${transcript}${noteBox()}</div></div>`
@@ -248,7 +365,7 @@ async function detail(x,play,from=null){
  if(![...speed.options].some(t=>t.value===label))speed.add(new Option(label+' 推荐',label))
  speed.value=label;p.defaultPlaybackRate=x.pace;p.playbackRate=x.pace
  }
- p.onplay=()=>{if(p.paused||p!==$('#player'))return;prepareDrillPlay(p);stopVoice();$('#recording audio')?.pause()}
+ p.onplay=()=>{if(p.paused||p!==$('#player'))return;StudyCards.close();prepareDrillPlay(p);stopVoice();$('#recording audio')?.pause()}
  p.onseeking=()=>{
   if(drill>=0&&p===$('#player')&&lines[drill]&&p.currentTime<lines[drill][0])p.currentTime=lines[drill][0]+.005
  }
@@ -284,65 +401,15 @@ function persist(p){
 async function changeDone(x){
  x.done=1-x.done;await api('progress',{id:x.id,done:x.done})
  if(playable(x)){await load();repaintCoach();if(x.done&&current===x.id)$('#coach')?.scrollIntoView({block:'nearest',behavior:'smooth'})}
- if(current===x.id){$('[data-act=done]').innerHTML=icon('check')+(x.done?'已完成':'标为完成');syncNextButtons(x)}
+ if(current===x.id){$('[data-act=done]').innerHTML=icon('check')+(x.done?'已完成':'标为完成')}
 }
-async function word(el){
+function word(el){
  $('#player')?.pause()
- const id=current,raw=el.textContent,idx=el.closest('.cue')?.id.slice(1)??active
+ const id=current,idx=+(el.closest('.cue')?.dataset.id??(el.closest('#caption')?active:-1))
  const [start,,text]=lines[idx]||[0,0,el.parentElement.textContent]
  if(byId(id).kind==='视频')api('signal',{id,kind:'lookups'}).catch(()=>{})
- await lookupBox(id,raw,text,start,lines[idx]?idx:null)
-}
-async function lookupBox(id,raw,text,start=0,idx=null){
- const box=document.createElement('dialog')
- box.id='wordDialog'
- if($('#wordDialog'))return
- document.body.append(box)
- box.onclose=()=>box.remove()
- box.onclick=e=>{if(e.target===box&&outside(box,e))box.close()}
- box.innerHTML='<small>正在查词…</small>'
- box.showModal()
- try{
- const d=await api('lookup',{word:raw})
- if(!box.open)return
- const known=db.words.find(x=>x.word.toLowerCase()===d.lemma)
- box.innerHTML=bar('<h2>查词</h2>','<button type="button" class="dismiss" aria-label="关闭">'+icon('x')+'</button>')+
- `<form><div id="pop"><div class="row"><strong>${esc(raw)}</strong><small>${esc(d.ipa)} ${known?'已在词书中':''}</small></div>
- <div class="contextLine">${esc(text)}</div>
- ${field('收录词形','word',d.lemma,true)}
- <label>释义<textarea rows="2" name="meaning" required placeholder="手动输入，或让 AI 结合原句解释">${esc(known?.meaning||d.meaning)}</textarea></label>
- <div class="row"><button type="button" class="soft getSense">${icon('sparkles')}AI 语境释义</button>
- ${d.meaning?'<button type="button" class="restore link">词典原义</button>':''}
- ${idx!==null?'<button type="button" class="sentenceGrammar link">本句语法</button>':''}</div>
- <div class="sense" aria-live="polite"></div></div>
- <div class="error"></div><div class="row actions"><button type="button" class="dismiss">取消</button><button class="primary" type="submit">${known?'更新生词':'加入生词本'}</button></div></form>`
- icons()
- box.querySelectorAll('.dismiss').forEach(b=>b.onclick=()=>box.close())
- const form=box.querySelector('form'),meaning=form.elements.meaning
- const restore=box.querySelector('.restore'),grammar=box.querySelector('.sentenceGrammar')
- if(restore)restore.onclick=()=>meaning.value=d.meaning
- if(grammar)grammar.onclick=()=>{box.close();analyzeGrammar($('#player'),+idx)}
- const ai=box.querySelector('.getSense'),area=box.querySelector('.sense')
- ai.onclick=async()=>{
-  ai.disabled=true;area.textContent='正在结合原句判断词义…'
-  try{
-   const {result}=await api('context',{id,word:raw,text})
-   if(!box.open)return
-   area.innerHTML='<div class="row"><div class="space">'+esc(result)+'</div><button type="button" class="link">采用释义</button></div>'
-   area.querySelector('button').onclick=()=>{meaning.value=result;area.textContent='已填入，可继续修改。保存后才会同步。'}
-  }catch(e){area.textContent='暂时无法获取释义，可手动编辑或重试。'}finally{ai.disabled=false}
- }
- form.onsubmit=async e=>{
-  e.preventDefault()
-  const save=form.querySelector('[type=submit]');save.disabled=true
-  try{
-   await api('word',{id,...Object.fromEntries(new FormData(form)),ipa:d.ipa,start,text})
-   await load();box.close()
-   if(dialog.open)toast('已同步到 vocab-app')
-   else toast('已同步到 vocab-app · LinguaClip 生词本')
-  }catch(err){box.querySelector('.error').textContent=err.message}finally{save.disabled=false}
- }
- }catch(e){box.close();throw e}
+ const occurrence=StudyCards.occurrence(el.parentElement.querySelectorAll('.term'),el)
+ StudyCards.popup(el,{kind:'word',id,raw:el.textContent,text,start,occurrence,...videoOptions(idx)})
 }
 function outside(box,e){
  const r=box.getBoundingClientRect()
@@ -351,8 +418,10 @@ function outside(box,e){
 async function act(el){
  const a=el.dataset.act,id=el.dataset.id,x=byId(id||current),p=$('#player')
  switch(a){
- case 'menu':side.classList.toggle('visible');break
- case 'go':go(id);break
+ case 'collections':
+ modal('我的合集','<div class="tagList">'+groupTags()+'</div>'+btn('group','plus','新建合集','','link'))
+ break
+ case 'go':if(dialog.contains(el))dialog.close();go(id);break
  case 'settings':settings();break
  case 'filter':delete filters.local;filters.mode=id;listing();icons();break
  case 'podcasts':go('all',{mode:'播客'});break
@@ -367,10 +436,18 @@ async function act(el){
  if(selected.local){playWhenReady='';await detail(selected,true)}
  else{$('#download').innerHTML=downloadBtn(selected);icons();toast(db.tasks[id]?.error||'正在下载这条内容，完成后自动播放')}
  break}
+ case 'handout':handoutDialog(x);break
  case 'readLocal':await readArticle(x);break
- case 'startReading':startReading();break
- case 'storyDone':await api('progress',{id,done:1-x.done});x.done=1-x.done;el.innerHTML=icon('check')+(x.done?'已完成':'标为完成');syncNextButtons(x);break
- case 'nextStory':await advanceStory(x);break
+ case 'storyDone':{
+ const done=1-x.done
+ await api('progress',{id,done});x.done=done
+ if(byId(id))byId(id).done=done
+ const label=done?'已完成':'标为完成'
+ el.innerHTML=icon('check')+label;el.title=label;el.setAttribute('aria-label',label)
+ const next=el.closest('.newsReader')?.querySelector('[data-news=finish]')
+ if(next&&!next.textContent.includes('返回本版'))next.innerHTML=icon('arrow-right')+(done?'下一篇':'读完，下一篇')
+ icons();break}
+
  case 'pdf':await api('open',{id,pdf:true});break
  case 'archive':await api(a,{id});await load();if(current){$('#download').innerHTML=downloadBtn(byId(current));icons()}else render();toast('已在后台准备离线资料');break
  case 'expand':if(document.fullscreenElement)await document.exitFullscreen();else await $('#stage').requestFullscreen();break
@@ -398,6 +475,7 @@ async function act(el){
  case 'switch':leave();await detail(x,true);break
  case 'done':await changeDone(x);break
  case 'add':add();break
+ case 'paperAdd':dialog.close();go('papers');pickPaper();break
  case 'browse':browse();break
  case 'slice':dialog.close();go('all',{[id]:el.dataset.value,series:el.dataset.series});break
  case 'edit':edit(x);break
@@ -416,10 +494,8 @@ async function act(el){
  break}
  case 'origin':await detail(x,true,Math.max(0,Number(el.closest('.recall').dataset.start)));break
  case 'seek':await advance(p,+id);break
- case 'sentence':sentenceMenu(p,+id);break
- case 'grammar':await analyzeGrammar(p,id===''?focusIndex(p):+id);break
- case 'practiceHere':dialog.close();drillLine(p,+id);$('#shadow').scrollIntoView({block:'nearest'});break
- case 'hearHere':dialog.close();await advance(p,+id,true);break
+ case 'sentence':sentenceMenu(p,+id,el);break
+ case 'grammar':sentenceMenu(p,id===''?focusIndex(p):+id,el,true);break
  case 'step':await advance(p,Math.min(lines.length-1,Math.max(0,focusIndex(p)+Number(id))),true);break
  case 'shadow':drillLine(p,focusIndex(p));break
  case 'listenOne':await advance(p,drill,true);break
@@ -440,15 +516,35 @@ async function act(el){
  case 'word':await word(el);break
  case 'refresh':case 'update':case 'download':{
  if(a==='refresh')dialog.close();await api(a,{id});await load();toast('已在后台处理')
- if(current&&$('#download')){$('#download').innerHTML=downloadBtn(byId(current));icons()}else if(!current)render()
+ if(current&&$('#download')){$('#download').innerHTML=downloadBtn(byId(current));icons()}else if(!current&&view!=='daily')render()
  break}
  }
 }
-document.addEventListener('click',e=>{const el=e.target.closest('[data-act]');if(el)act(el).catch(err=>toast(err.message))})
+document.addEventListener('click',e=>{
+ const el=e.target.closest('[data-act]')
+ if(!el)return
+ const cue=e.target.closest('.cue,#caption')
+ if(cue&&['sentence','word'].includes(el.dataset.act)){
+  const selection=window.getSelection()
+  const range=selection?.rangeCount&&!selection.isCollapsed&&selection.getRangeAt(0)
+  if(range&&cue.contains(range.startContainer)&&cue.contains(range.endContainer)&&
+     selection.toString().trim().split(/\s+/).length>1){
+   const idx=cue.id==='caption'?active:+cue.dataset.id
+   sentenceMenu($('#player'),idx,range.startContainer.parentElement.closest('.term')||cue)
+   return
+  }
+ }
+ act(el).catch(err=>toast(err.message))
+})
 function playbackKey(e){
  if(![' ','ArrowLeft','ArrowRight'].includes(e.key)||e.defaultPrevented||e.isComposing||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return
  const p=$('#player')
- if(!p||document.querySelector('dialog[open]')||e.target.isContentEditable||e.target.closest('input,textarea,select,#recording')||recorder?.state==='recording')return
+ if(!p||e.target.isContentEditable||e.target.closest('input,textarea,select,#recording')||recorder?.state==='recording')return
+ if(document.querySelector('dialog[open],.scPopup')){
+  // The native player can still hold focus beneath a non-modal word card.
+  if(e.target===p)e.preventDefault()
+  return
+ }
  // Handle the key once even when the native video controls have focus.
  e.preventDefault()
  if(e.key===' '){
@@ -463,12 +559,12 @@ function playbackKey(e){
 }
 document.addEventListener('keydown',playbackKey,true)
 document.addEventListener('keydown',e=>{
- if(document.querySelector('dialog[open]'))return
+ if(document.querySelector('dialog[open],.scPopup'))return
  if(e.ctrlKey&&e.key.toLowerCase()==='k'){e.preventDefault();search.focus();search.select()}
  if(e.key==='Enter'&&e.target.matches('article'))e.target.click()
  if(e.key==='Escape'&&!e.defaultPrevented&&current)$('[data-act=back]').click()
 })
-search.oninput=()=>{leave();filters={};view='all';render()}
+search.oninput=()=>{if(view==='papers'){paperShelf();return}leave();filters={};view='all';render()}
 document.addEventListener('change',e=>{if(e.target.dataset.filter){filters[e.target.dataset.filter]=e.target.value;listing();icons()}})
 window.addEventListener('pagehide',()=>{if($('#player'))persist($('#player'))})
 async function poll(){
@@ -478,14 +574,14 @@ async function poll(){
  await load()
  const done=waiting.filter(k=>!running(k));if(!done.length)return
  const error=done.map(k=>db.tasks[k]?.error).find(Boolean)
- if(!document.querySelector('dialog[open]'))toast(error||(db.feeds.some(f=>f.error)?'部分订阅更新失败，详见管理订阅':'更新完成'))
+ if(!document.querySelector('dialog[open],.scPopup'))toast(error||(db.feeds.some(f=>f.error)?'部分订阅更新失败，详见管理订阅':'更新完成'))
  if(current){
  const x=byId(current)
  if(done.includes('listen')||done.includes('buffer'))repaintCoach()
  if($('#offlineStatus'))$('#offlineStatus').innerHTML=localBadge(x)
  if(done.includes(current)&&x.local&&!$('#player')){const play=playWhenReady===current;playWhenReady='';await detail(x,play)}
  else if($('#download')){$('#download').innerHTML=downloadBtn(x);icons()}
- }else if(!document.querySelector('dialog[open]')&&(view!=='daily'||done.includes(featuredId)))render()
+ }else if(view!=='papers'&&!document.querySelector('dialog[open],.scPopup')&&view!=='daily')render()
 }
 setInterval(()=>poll().catch(e=>toast(e.message)),2200)
 window.addEventListener('focus',async()=>{if(db&&!dialog.open&&!current&&view==='today'&&!Object.keys(db.tasks).some(running)){await load();if(!current)render()}})
@@ -497,8 +593,23 @@ async function refreshVisible(){
  if(here!==view||current||dialog.open||Object.keys(db.tasks).some(running))return
  const changed=stamp(fresh)!==stamp(db)
  db=fresh
- if(here==='daily'&&document.querySelector('#frontStory')?.dataset.day===fresh.listen.today)return
+ if(here==='daily'&&(document.querySelector('#frontStory')?.dataset.day===fresh.listen.today||$('#storyReader')||$('#newsArchive')))return
  if(changed||here==='daily')render()
 }
 setInterval(()=>refreshVisible().catch(()=>{}),60000)
-load().then(render).catch(e=>toast(e.message))
+async function startDesk(){
+ // A previously launched desktop server can still be serving the updated
+ // static files. Never pair it with the new card payloads.
+ if(location.hostname==='127.0.0.1'&&location.port==='18762'){
+  const response=await fetch('/ping',{cache:'no-store'})
+  if(!response.headers.has('X-Shibei-Cards')&&await response.text()==='shiting-local-v1'){
+   location.replace('http://127.0.0.1:18763/'+location.hash)
+   return
+  }
+ }
+ await load()
+ if(location.hash==='#papers')go('papers')
+ else if(location.hash==='#daily')go('daily')
+ else render()
+}
+startDesk().catch(e=>toast(e.message))
