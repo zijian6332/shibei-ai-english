@@ -83,10 +83,9 @@ def check_dock(pid,mini,db):
         # Explicitly reopen, then leave it pinned longer than the initial grace period.
         mini.evaluate("window.chrome.webview.postMessage('mini')")
         wait(lambda:visible(card),'show pinned card')
-        mini.locator('[data-r=wide]').click()
-        wait(lambda:bounds(card)[2:]==(px(520),px(430)),'large')
-        mini.locator('[data-r=wide]').click()
-        wait(lambda:bounds(card)[2:]==(px(356),px(196)),'compact')
+        assert not mini.locator('[data-r=wide],.miniBar img,.miniBar>svg').count()
+        assert mini.locator('.miniBar').inner_text().strip().startswith('单词')
+        assert bounds(card)[2:]==(px(356),px(196))
         work=wt.RECT()
         assert ui.SystemParametersInfoW(48,0,ctypes.byref(work),0)
         left,top=work.left,work.top
@@ -112,19 +111,31 @@ def check_dock(pid,mini,db):
         wait(lambda:ui.EnumWindows(collect,0) and visible(windows.get('拾贝 · 贴边',0)),'tab shown')
         tab=windows['拾贝 · 贴边']
         assert visible(tab) and visible(reader)
-        assert bounds(tab)[2:]==(px(10),px(64)),bounds(tab)
-        # Inject WM_MOUSEMOVE only into this test process's invisible tab.
+        assert bounds(tab)[2:]==(px(44),px(44)),bounds(tab)
+        # Drag the tile by its center. All mouse messages target the test HWND.
+        def point(x,y):return (x&65535)|((y&65535)<<16)
+        x,y,_,_=bounds(tab)
+        t=px(22)
+        dx=px(80) if x==left else -px(80)
+        dy=-px(40)
+        ui.SendMessageW(tab,0x201,1,point(t,t))
+        ui.SendMessageW(tab,0x200,1,point(t+dx,t+dy))
+        ui.SendMessageW(tab,0x202,0,point(t,t))
+        time.sleep(.48)
+        assert visible(tab) and bounds(tab)[:2]==(x+dx,y+dy),(x,y,bounds(tab))
         before=ui.GetForegroundWindow()
-        ui.SendMessageW(tab,0x0200,0,px(5)+(px(32)<<16))
+        ui.SendMessageW(tab,0x02A1,0,point(t,t)) # WM_MOUSEHOVER
         wait(lambda:visible(card) and not visible(tab),'hover edge')
         assert ui.GetForegroundWindow()!=card or before==card,'hover stole focus'
         assert visible(reader) and mini.locator('.rvMeaning').text_content()==meaning
         wait(lambda:not visible(card) and visible(tab),'fold again')
+        assert bounds(tab)[:2]==(x+dx,y+dy)
         assert ui.GetForegroundWindow()!=tab,'tab stole focus'
         assert state==fingerprint(),'mouse movement wrote a review'
-        mini.evaluate("window.chrome.webview.postMessage('mini')")
+        ui.SendMessageW(tab,0x201,1,point(t,t))
+        ui.SendMessageW(tab,0x202,0,point(t,t))
         wait(lambda:visible(card),'reopen')
-        print('PASS 4 edges, float, pin, 356x196 / 520x430, 10x64 tab, WM_MOUSEMOVE, same answer and unchanged review history',scale)
+        print('PASS 4 edges, 356x196 card, pin, 44x44 shell drag, hover, click, same answer and unchanged review history',scale)
     finally:
         ui.SetThreadDpiAwarenessContext(ctypes.c_void_p(prev))
 
@@ -146,15 +157,17 @@ def test(ctx,shots,pid,db):
             shots.mkdir(exist_ok=True,parents=True)
             page.wait_for_timeout(220)
             page.screenshot(path=shots/(name+'.png'))
-    loc('.rvWord').wait_for()
+    loc('.hero').wait_for()
+    assert not loc('#homeReview, .nav[data-id=review], #sidebar [data-act=mini], .rvWord').count()
+    assert loc('header #reviewEntry').is_visible()
     shot('01-today')
-    word=loc('.rvWord').inner_text()
+    if shots:loc('header #reviewEntry').screenshot(path=shots/'01-entry.png')
     with ctx.expect_page() as opened:
         loc('[data-act=mini]').click()
     mini=opened.value
     mini.set_default_timeout(15000)
     m=mini.locator
-    assert m('.rvWord').inner_text()==word
+    word=m('.rvWord').inner_text()
     m('[data-r="answer:fuzzy"]').wait_for()
     assert not m('[data-r=flip]').count()
     shot('02-front',mini)
@@ -165,9 +178,12 @@ def test(ctx,shots,pid,db):
     mini.keyboard.press('Control+z')
     m('[data-r="answer:known"]').wait_for()
     assert m('.rvWord').inner_text()==word
-    m('[data-r=main]').click()
-    eventually("s=>document.querySelector('.rvWord')?.innerText===s",arg=word)
-    print('PASS desktop windows, shared word, answer and undo')
+    m('[data-r=menu]').click()
+    m('[data-r=books]').wait_for()
+    shot('02-more',mini)
+    m('[data-r=menu]').click()
+    assert m('.rvWord').inner_text()==word
+    print('PASS header entry, compact word, answer and undo')
     main.evaluate('k=>detail(byId(k),false)',VIDEO)
     eventually('document.querySelector("video").readyState>0')
     loc('#c3 .term').filter(has_text='tools').click()
@@ -204,18 +220,16 @@ def test(ctx,shots,pid,db):
     endpoint=main.evaluate("document.querySelector('video').currentTime")
     assert 17.7<endpoint<17.9,endpoint
     print('PASS local video, word save, grammar arrow and collection, keyboard and sentence stop',endpoint)
-    loc('.nav[data-id=review]').click()
-    loc('[data-r=sentence]').click()
-    assert m('[data-r="answer:known"]').count()==1,'main tab should not switch the compact card'
-    loc('[data-r=hint]').click()
-    loc('[data-r="pick:3"]').click()
-    loc('[data-r=correct]').wait_for()
-    shot('04-sentence')
-    loc('[data-r=correct]').click()
-    loc('[data-r=correct]').filter(has_text='改回答对').wait_for()
-    loc('[data-r=undo]').click()
-    loc('[data-r=hint]').wait_for()
-    loc('[data-r=mini]').click()
+    loc('header #reviewEntry').click()
+    m('[data-r=sentence]').click()
+    m('[data-r=hint]').wait_for()
+    assert mini.evaluate('[innerWidth,innerHeight]')==[356,196]
+    shot('04-sentence',mini)
+    m('[data-r=hint]').click()
+    m('[data-r="pick:3"]').click()
+    m('[data-r=correct]').click()
+    m('[data-r=correct]').filter(has_text='改回答对').wait_for()
+    m('[data-r=undo]').click()
     m('[data-r=hint]').wait_for()
     m('.rvSource').click()
     loc('#c3').wait_for()

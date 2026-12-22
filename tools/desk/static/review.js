@@ -14,49 +14,50 @@ const when=t=>{
  return (date.toDateString()===new Date().toDateString()?'今天':date.toLocaleDateString('zh-CN',{month:'short',day:'numeric'}))+' '+time
 }
 let active
-const tab=()=>localStorage.getItem('review:tab')==='sentence'?'sentence':'word'
 const changed=kind=>channel?.postMessage(kind)
+let refreshId=0
+async function dueCount(){
+ const badge=$('#reviewDue')
+ if(!badge||['#mini','#review'].includes(location.hash))return
+ const id=++refreshId
+ try{
+  const [words,sentences]=await Promise.all([memory('status'),grammar('status')])
+  if(id!==refreshId)return
+  const total=words.due+sentences.due
+  badge.textContent=total
+  badge.hidden=!total
+  $('#reviewEntry').title=`到期 ${words.due} 词、${sentences.due} 句 · Ctrl+Alt+R`
+ }catch{badge.hidden=true}
+}
 window.reviewChanged=kind=>{
  changed(kind==='word'?'content':kind)
- if(active?.mounted()&&!active.busy)active.sync()
+ if(active?.mounted())active.sync()
+ else dueCount()
 }
 if(channel)channel.onmessage=e=>{
  if(active?.mounted())active.refresh(e.data)
+ else dueCount()
 }
-window.addEventListener('storage',e=>{
- if(!active?.mounted())return
- if(e.key==='review:tab'&&!active.mini)active.update()
- if(e.key==='review:miniRequest'&&active.mini&&e.newValue)active.requestTab()
-})
-window.addEventListener('focus',()=>{if(active?.mounted())active.sync()})
+window.addEventListener('DOMContentLoaded',dueCount)
+window.addEventListener('focus',()=>{if(active?.mounted())active.sync();else dueCount()})
 document.addEventListener('keydown',e=>{
- if(active?.mini&&active.mounted())active.key(e)
+ if(active?.mounted())active.key(e)
 },true)
-window.mountReview=function(host,layout){
- const mini=layout==='mini',home=layout==='home',main=layout==='main'
+window.mountReview=function(host){
  const root=document.createElement('section')
- root.className='rv rv-'+layout
+ root.className='rv rv-mini'
  host.replaceChildren(root)
- let w,g,kind=mini?'word':tab(),open=false,got=null,seq=0,round=[],trial=null,guess=null,hinted=false,hint=false,showCN=false,plain=false,retry=null
- let pinned=localStorage.getItem('review:pin')==='1',wide=false,lastWord=null
+ let w,g,kind='word',got=null,seq=0,round=[],trial=null,guess=null,hinted=false,hint=false,showCN=false,plain=false,retry=null
+ let pinned=localStorage.getItem('review:pin')==='1',menu=false,lastWord=null
  const native=!!window.chrome?.webview
  const mounted=()=>root.isConnected
- const self=active={mounted,busy:false,update,sync,mini,key,requestTab,refresh}
- function requestTab(){
-  const wanted=localStorage.getItem('review:miniRequest')
-  localStorage.removeItem('review:miniRequest')
-  if(wanted&&wanted!==kind&&!self.busy){kind=wanted;guard(update)}
- }
+ const self=active={mounted,busy:false,sync,key,refresh}
  const pending=new Set()
  async function refresh(which){
   if(which==='content'){await load().catch(()=>{});which='word'}
   if(!mounted())return
   if(self.busy){pending.add(which);return}
   if(which===kind)guard(update)
-  else if(which==='sentence'&&!mini)guard(async()=>{
-   const summary=await grammar('status')
-   if(mounted()&&kind==='word'){g=summary;draw()}
-  })
  }
  let sourceList=[],texts=[]
  function source(origin){
@@ -100,17 +101,6 @@ window.mountReview=function(host,layout){
   }
   if(!rows.length&&c.context)rows.push(learn(c.context,{}))
   return rows.length>1?rows[0]+'<details><summary>另有 '+(rows.length-1)+' 处语境</summary>'+rows.slice(1).join('')+'</details>':rows.join('')
- }
- function wordPanel(){
-  const c=got||w.card
-  if(!c)return empty('这本书暂时没有待练单词',w.next_due)
-  const head=`<div class="rvWord" lang="en">${esc(c.word)}</div><div class="rvIPA">${esc(c.ipa)}</div>`
-  if(!got&&c.mode==='choice')return head+choices(c.options,'answer')
-  const answer=`<div class="rvMeaning">${esc(c.meaning)}</div>${context(c)}`
-  if(got)return head+answer+'<div class="rvResult">'+({known:'认识',unknown:'再练一次',fuzzy:'模糊'})[got.feedback]+' · '+when(got.due)+'</div>'+
-   controls(act('undo','撤销','','undo-2')+(got.can_correct?act('correct','改为不认识'):'')+act('next','下一个','primary','arrow-right'))
-  if(!open)return head+act('flip','看释义','soft rvWide')
-  return head+answer+controls(act('answer:unknown','不认识','rvAgain')+act('answer:fuzzy','模糊','outline')+act('answer:known','认识','primary'))
  }
  const controls=html=>'<div class="rvControls">'+html+'</div>'
  function choices(opts,prefix){
@@ -164,7 +154,7 @@ window.mountReview=function(host,layout){
  }
  function quickWord(){
   const c=got||w.card
-  if(!c)return empty('暂时没有待练单词',w.next_due)+act('manageWord','去选词书','link')
+  if(!c)return empty('暂时没有待练单词',w.next_due)+act('books','去选词书','link')
   const head=`<div class="rvWord" lang="en">${esc(c.word)}</div><div class="rvIPA">${esc(c.ipa)}</div>`
   const action=(cmd,label,key,cls='')=>`<button data-r="${cmd}" type="button" class="${cls}">${label}<kbd>${key}</kbd></button>`
   if(got){
@@ -176,25 +166,44 @@ window.mountReview=function(host,layout){
   return '<div class="miniFace">'+head+'</div>'+controls(
    action('answer:unknown','不认识','空格','no')+action('answer:fuzzy','模糊','M')+action('answer:known','认识','Enter','yes'))
  }
- function drawMini(word){
-  const choice=word&&w.card?.mode==='choice',big=!word||wide||choice||word&&got&&w.mode==='choice'
-  const state=word?got?({known:'认识',unknown:'再练一次',fuzzy:'模糊'})[got.feedback]:
-   !w.card?'刷词':w.card.kind==='new'?'新词':'复习':'句子'
+ function options(word){
+  const info=word?`已学 ${w.learned} / ${w.total}　到期 ${w.due}`:`已收录 ${g.total} 句　到期 ${g.due}`
+  const mode=select('mode','答题方式',[['brush','刷词'],['choice','四选一']],w.mode)
+  const schedule=select('memory_mode','复习排期',[['fsrs','FSRS'],['simple','固定间隔']],w.memory_mode)
+  return `<div class="miniOptions">
+   ${word?act('books',w.book.name,'bookPick','book-open','切换词书 · '+w.book.name):''}
+   <small>${info}</small>
+   <div>${act('browse',word?'浏览单词':'已收句子','','list')}${act('assessment','词汇量测评','','chart-no-axes-column')}</div>
+   <div>${word?'<label>答题 '+mode+'</label>':''}<label>复习排期 ${schedule}</label></div>
+  </div>`
+ }
+ function draw(){
+  if(!mounted()||!w||!g)return
+  sourceList=[];texts=[]
+  const word=kind==='word',choice=word&&w.card?.mode==='choice'
+  const state=word&&got?({known:'认识',unknown:'再练一次',fuzzy:'模糊'})[got.feedback]:''
   const title=word?w.book.name+' · 已学 '+w.learned+' / '+w.total:'语法复习'
-  const resize=word&&!choice&&w.mode!=='choice'?act('wide','','',wide?'minus':'plus',wide?'缩小':'展开看语境'):''
-  const tools=(native?act('pin','',pinned?'pinned':'',pinned?'pin-off':'pin',pinned?'取消固定，贴边自动收起':'固定小窗，移开鼠标也不收起'):'')+
-   act('main','','','panel-left-open','打开主窗口')+act('close','','','x','关闭小窗')
-  const type=act(word?'sentence':'word',word?'句':'词','miniType','',word?'切换到句子复习':'切换到刷词')
-  root.classList.toggle('compact',!big)
-  root.classList.toggle('brush',word&&!choice&&!!(got||w.card))
-  root.innerHTML=`<div class="miniBar">${resize}<span class="${got?'rvResult':''}">${state}</span><span class="rvInfo" title="${esc(title)}">${esc(title)}</span>${type}${tools}</div>
-   <div class="rvQuestion">${word?quickWord():sentencePanel()}</div><div class="rvError" role="status"></div>`
-  if(native)desktopAction('mini:'+(big?'large':'compact')+(pinned?':pin':''))
+  const tools=act('menu','',menu?'pinned':'','ellipsis','词书与复习设置')+
+   (native?act('pin','',pinned?'pinned':'',pinned?'pin-off':'pin',pinned?'取消固定':'固定小窗')+
+    act('fold','','','chevrons-right','收回贝壳'):'')+act('close','','','x','关闭小窗和贝壳')
+  const tabs=act('word','单词',word?'miniTab on':'miniTab')+act('sentence','句子',word?'miniTab':'miniTab on')
+  root.classList.toggle('brush',!menu&&word&&!choice&&!!(got||w.card))
+  root.innerHTML=`<div class="miniBar">${tabs}<span class="${got?'rvResult':''}">${menu?'':state}</span>
+   <span class="rvInfo" title="${esc(title)} · 按住拖动"><span>${esc(title)}</span></span>${tools}</div>
+   <div class="rvQuestion">${menu?options(word):word?quickWord():sentencePanel()}</div><div class="rvError" role="status"></div>`
+  setupTexts()
+  if(native)desktopAction('mini:compact'+(pinned?':pin':''))
  }
  function key(e){
   if(e.isComposing||e.altKey||e.metaKey||e.shiftKey||e.target.closest('input,textarea,select,[contenteditable=true]')||
     document.querySelector('dialog[open],.scPopup'))return
-  if(e.key==='Escape'&&!e.ctrlKey){e.preventDefault();if(native&&!e.repeat)desktopAction('mini:fold');return}
+  if(e.key==='Escape'&&!e.ctrlKey){
+   e.preventDefault()
+   if(e.repeat)return
+   if(menu){menu=false;draw()}else if(native)desktopAction('mini:fold')
+   return
+  }
+  if(menu)return
   if(kind!=='word'||!w)return
   const k=e.key.toLowerCase()
   let cmd
@@ -215,29 +224,14 @@ window.mountReview=function(host,layout){
   if(native)desktopAction('mini:key')
   guard(()=>click({dataset:{r:cmd}}))
  }
- function draw(){
-  if(!mounted()||!w||!g)return
-  sourceList=[];texts=[]
-  const word=kind==='word'
-  if(mini){drawMini(word);setupTexts();return}
-  const tabs=`<div class="rvTabs">${act('word','单词',word?'on':'')}${act('sentence','句子'+(g.due?' '+g.due:''),word?'':'on')}</div>`
-  const switcher=act('mini','','','panel-right-open','小窗复习')
-  const title=home?bar('<h2>今日复习</h2>',act('manage','全部','link','arrow-up-right')):bar('<h1>词句复习</h1>',act('assessment','词汇量测评','outline','chart-no-axes-column'))
-  const settings=main?`<div class="rvSettings">${word?act('books',w.book.name,'outline','book-open')+select('mode','答题方式',[['brush','刷词'],['choice','四选一']],w.mode):''}${select('memory_mode','复习排期',[['fsrs','FSRS'],['simple','固定间隔']],w.memory_mode)}${act('browse',word?'浏览单词':'已收句子','link','list')}</div>`:''
-  const info=word?`${esc(w.book.name)} · 到期 ${w.due}　已学 ${w.learned} / ${w.total}`:`已收录 ${g.total} 句 · 待练 ${g.due} 句`
-  const mainCard=word?wordPanel():sentencePanel()
-  root.innerHTML=title+`<div class="rvCard"><div class="rvTop">${tabs}${settings}${switcher}</div><div class="rvInfo">${info}</div><div class="rvQuestion">${mainCard}</div><div class="rvError" role="status"></div></div>`
-  setupTexts()
- }
  function reset(){
-  got=null;open=false;trial=null;guess=null;hinted=hint=showCN=plain=false;retry=null
+  got=null;trial=null;guess=null;hinted=hint=showCN=plain=false;retry=null
  }
  async function update(key=null){
-  if(!mini)kind=tab()
   const n=++seq
   const result=await Promise.all([
-   kind==='word'?memory('next'):mini?w||{}:memory('status'),
-   kind==='sentence'?grammar('next',key?{key}:{}):mini?{}:grammar('status')
+   kind==='word'?memory('next'):memory('status'),
+   kind==='sentence'?grammar('next',key?{key}:{}):{}
   ])
   if(!mounted()||n!==seq)return
   ;[w,g]=result
@@ -248,7 +242,7 @@ window.mountReview=function(host,layout){
   if(self.busy||!w||got||trial||retry)return
   try{
    const state=kind==='word'?await memory('status'):await grammar('next')
-   if(mounted()&&!self.busy&&!got&&((!mini&&kind!==tab())||(kind==='word'?w.revision!==state.revision||w.due!==state.due:g.card?.token!==state.card?.token)))await update()
+   if(mounted()&&!self.busy&&!got&&(kind==='word'?w.revision!==state.revision||w.due!==state.due:g.card?.token!==state.card?.token))await update()
   }catch{}
  }
  async function settings(params){
@@ -269,7 +263,7 @@ window.mountReview=function(host,layout){
   list.onclick=e=>guard(async()=>{
    const cmd=e.target.closest('[data-r]')?.dataset.r
    if(!cmd)return
-   await settings({book:data.books[+cmd.split(':')[1]].id})
+   menu=false;await settings({book:data.books[+cmd.split(':')[1]].id})
    dialog.close()
   })
   filter.oninput=paint;paint();filter.focus()
@@ -297,7 +291,7 @@ window.mountReview=function(host,layout){
    if(!button)return
    const [cmd,num]=button.dataset.r.split(':')
    if(cmd==='locate'){dialog.close();return locateSource(sourceList[+num])}
-   if(cmd==='review'){dialog.close();await update(rows[+num].key);if(g.card?.due>Date.now()/1000){retry=[];draw()}return}
+   if(cmd==='review'){menu=false;dialog.close();await update(rows[+num].key);if(g.card?.due>Date.now()/1000){retry=[];draw()}return}
    offset+=cmd==='more'?30:-30;await paint()
   })
   filter.oninput=()=>{offset=0;paint().catch(e=>toast(e.message))}
@@ -344,21 +338,18 @@ window.mountReview=function(host,layout){
   const isWord=kind==='word'
   switch(cmd){
    case 'word':case 'sentence':
-    if(mini){kind=cmd;return update()}
-    localStorage.setItem('review:tab',cmd);return update()
-   case 'manage':go('review');return
-   case 'manageWord':localStorage.setItem('review:tab','word');desktopAction('review');return
-   case 'mini':localStorage.setItem('review:miniRequest',kind);desktopAction(cmd);return
-   case 'main':desktopAction(cmd);return
+    menu=false
+    if(kind!==cmd){kind=cmd;return update()}
+    break
+   case 'menu':menu=!menu;break
+   case 'fold':desktopAction('mini:fold');return
    case 'pin':pinned=!pinned;localStorage.setItem('review:pin',pinned?'1':'0');break
-   case 'wide':wide=!wide;break
    case 'close':if(native)desktopAction('mini:close');else window.close();return
    case 'locate':return locateSource(sourceList[+value])
    case 'books':return books()
    case 'browse':return browse()
    case 'assessment':return assessment()
    case 'next':return next()
-   case 'flip':open=true;break
    case 'answer':{
     const params=w.card.mode==='choice'?{choice:value==='skip'?null:+value}:{feedback:value}
     w=await memory('answer',{token:w.card.token,...params});got=w.result
@@ -368,9 +359,9 @@ window.mountReview=function(host,layout){
    case 'undo':case 'correct':{
     if(isWord){
      w=await memory(cmd,{review_id:got?.review_id||lastWord?.review_id,revision:w.revision})
-     got=w.result;open=false;changed(kind)
+     got=w.result;changed(kind)
      lastWord=got?{review_id:got.review_id,revision:w.revision}:null
-     if(mini&&cmd==='correct')return next()
+     if(cmd==='correct')return next()
     }else{
      const rating=got.rating==='Again'?(hinted?'Hard':'Good'):'Again'
      const res=await grammar(cmd,{token:g.card.token,rating})
@@ -440,14 +431,17 @@ window.mountReview=function(host,layout){
   if(b)guard(()=>click(b))
  }
  root.onchange=e=>{if(e.target.dataset.setting)guard(()=>settings({[e.target.dataset.setting]:e.target.value}))}
+ // A native dropdown can extend beyond the card. Keep it open while choosing.
+ root.addEventListener('pointerdown',e=>{
+  if(native&&e.target.closest('select'))desktopAction('mini:compact:pin')
+ })
+ root.addEventListener('focusout',e=>{
+  if(native&&e.target.matches('select')&&!pinned)desktopAction('mini:compact')
+ })
  root.innerHTML='<small>正在读取复习进度…</small>'
- if(mini){
-  kind=localStorage.getItem('review:miniRequest')==='sentence'?'sentence':'word'
-  localStorage.removeItem('review:miniRequest')
-  root.onpointerdown=e=>{
-   if(native&&!e.button&&e.target.closest('.miniBar')&&!e.target.closest('button')){
-    e.preventDefault();desktopAction('mini:drag')
-   }
+ root.onpointerdown=e=>{
+  if(native&&!e.button&&e.target.closest('.miniBar')&&!e.target.closest('button')){
+   e.preventDefault();desktopAction('mini:drag')
   }
  }
  guard(update)

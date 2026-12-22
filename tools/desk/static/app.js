@@ -8,7 +8,7 @@ const bar=(l,r='')=>`<div class="bar">${l}${r}</div>`
 const fmt=t=>[Math.floor(t/60),Math.floor(t%60)].map(v=>String(v).padStart(2,'0')).join(':')
 const kinds=['视频','播客','博客','资讯'], levels={beginner:'入门',intermediate:'进阶',advanced:'挑战'}
 const symbols={'视频':'film','播客':'headphones','论文':'file-text','博客':'notebook-text','资讯':'newspaper'}
-const tabs={today:['house','今日学习'],daily:['sparkles','AI 前沿'],review:['layers','词句复习'],papers:['book-open-text','论文精读'],all:['library-big','资料库'],star:['star','我的收藏']}
+const tabs={today:['house','今日学习'],daily:['sparkles','AI 前沿'],papers:['book-open-text','论文精读'],all:['library-big','资料库'],star:['star','我的收藏']}
 let db,view='today',current='',filters={},timer,tick=0,lines=[],active=-1,loop=-1,scroll=0
 const byId=id=>db.items.find(x=>x.id===id)
 const group=id=>db.groups.find(x=>x.id===Number(id))
@@ -93,7 +93,6 @@ function nav(){
  $('#sidebarNav').innerHTML=Object.entries(tabs).map(([k,[i,l]])=>tab(k,l,i)).join('')+
  btn('collections','folders','','','nav collectionsButton'+(view.startsWith('g')?' active':''),'我的合集')+
  `<div class="subhead">我的合集${btn('group','plus','','','','新建合集')}</div><div class="tagList">${groupTags()}</div><div class="space"></div><div class="tools">
- <button class="nav" data-act="mini" title="小窗复习" aria-label="小窗复习">${icon('panel-right-open')}<span>小窗复习</span></button>
  <button class="nav" data-act="settings" title="设置" aria-label="设置">${icon('settings')}<span>设置</span></button></div>`
 }
 function settings(){
@@ -161,10 +160,9 @@ function home(){
  const hero=x?`<div class="hero">${x.cover?'<img src="/cover/'+x.id+'" alt="">':''}<span class="eyebrow">${icon('headphones')} ${x.done?'已完成':x.position?'继续学习':chosen&&db.listen.pick.day!==db.listen.today?'上次推荐':chosen&&db.listen.pick.slot?'加练推荐':'今日精听'}</span><h2>${esc(x.title)}</h2><small>${esc(x.source)}　·　${fmt(x.duration)}　·　${x.zh?'中英字幕':x.subtitle?'英文字幕':'本地视频'}</small><div>${btn('play','play',x.position&&!x.done?'从 '+fmt(x.position)+' 继续':x.done?'再听一次':'开始学习',x.id)}</div></div>`:''
  content.innerHTML=bar('<h1>今日学习</h1>','<span class="date">'+new Date().toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'})+'</span>')+
  `<div class="home"><div>${hero}${chosen&&(x.done||running('listen'))?nextPick(x,true):''}<div class="section">${bar('<h2>本地视频</h2>',btn('local','arrow-right','查看全部','','link'))}</div><div class="grid">${local.filter(y=>y!==x).sort((a,b)=>Number(a.done)-Number(b.done)||b.touched-a.touched||String(b.date||'').localeCompare(a.date||'')).slice(0,4).map(card).join('')}</div></div>
- <div><div class="panel" id="homeReview"></div>
+ <div>
  <div class="panel">${bar('<div class="row"><span class="glyph purple">'+icon('sparkles')+'</span><h2>播客收听</h2></div>',btn('podcasts','chevron-right','全部','','link'))}
  ${news.slice(0,3).map(y=>`<button class="news" data-act="detail" data-id="${y.id}"><span class="meta">${esc(y.source)} · ${esc(y.kind)}</span><h3>${esc(y.title)}</h3><p>${esc(y.date)} · ${y.local?(y.position?'继续收听':'本地可播'):'按需下载'}</p></button>`).join('')||'暂无未听播客'}</div></div></div>`
- mountReview($('#homeReview'),'home')
 }
 const opts=(arr,v)=>arr.map(t=>`<option value="${esc(t)}" ${t===v?'selected':''}>${esc(t)}</option>`).join('')
 function libraryRow(x){
@@ -189,7 +187,7 @@ function listing(){
  '<div class="row libPills">'+(g?'':pills)+(scope?btn('reset','x',scope,'','soft'):'')+'<div class="space"></div><small>'+found.length+' 条</small></div>'+
  '<div class="shelf">'+(found.map(libraryRow).join('')||'<div class="blank">'+(g?'在资料旁点击文件夹图标，即可加入合集。':view==='star'?'点击资料旁的星标即可收藏。':'暂无匹配资料')+'</div>')+'</div>'
 }
-function render(){nav();if(view==='review'){mountReview(content,location.hash==='#mini'?'mini':'main');return}if(view==='papers'){paperShelf();icons();return}if(view==='daily')dailyStory(filters.origin);else if(view==='today')home();else listing();downloadStatus();icons()}
+function render(){if(view==='review'){mountReview(content);return}nav();if(view==='papers'){paperShelf();icons();return}if(view==='daily')dailyStory(filters.origin);else if(view==='today')home();else listing();downloadStatus();icons()}
 function downloadStatus(){
  $('#queue')?.remove()
  if(current)return
@@ -437,7 +435,7 @@ async function act(el){
  break
  case 'go':if(dialog.contains(el))dialog.close();go(id);break
  case 'settings':settings();break
- case 'mini':localStorage.setItem('review:miniRequest','word');desktopAction('mini');break
+ case 'mini':desktopAction('mini');break
  case 'asr':case 'asrFull':
  el.disabled=true
  try{

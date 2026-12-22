@@ -83,7 +83,9 @@ namespace Shibei {
             var r = mini ? anchor : WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
             if (r.Width <= 0 || r.Height <= 0) return;
             try {
-                File.WriteAllText(stateFile, String.Join(",", r.X, r.Y, r.Width, r.Height, mini ? (int)side : maximize ? 1 : 0));
+                File.WriteAllText(stateFile, mini
+                    ? String.Join(",", r.X, r.Y, r.Width, r.Height, (int)side, strip.Left, strip.Top)
+                    : String.Join(",", r.X, r.Y, r.Width, r.Height, maximize ? 1 : 0));
             } catch (IOException) {} catch (UnauthorizedAccessException) {}
         }
         protected override void OnResizeEnd(EventArgs e) {

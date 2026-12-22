@@ -77,9 +77,9 @@ def exercise(ctx,base,work):
     before = counts(db)
     main = ctx.new_page()
     main.set_default_timeout(9000)
-    main.set_viewport_size({'width':1366,'height':860})
+    main.set_viewport_size({'width':356,'height':196})
     main.goto(base+'/#review')
-    expect(main.locator('.rv-main .rvWord')).to_be_visible()
+    expect(main.locator('.rv-mini .rvWord')).to_be_visible()
     mini = ctx.new_page()
     mini.set_viewport_size({'width':356,'height':196})
     mini.set_default_timeout(9000)
@@ -90,6 +90,7 @@ def exercise(ctx,base,work):
     print('PASS two windows share the same initial review')
 
     main.bring_to_front()
+    click(main,'menu')
     click(main,'books')
     expect(main.locator('#rvList button')).to_have_count(234)
     main.locator('#rvFilter').fill('六级大纲英语词汇')
@@ -103,6 +104,7 @@ def exercise(ctx,base,work):
         expect(p.locator('.rvInfo')).to_contain_text('拾贝生词本')
     expect(small).to_have_text(head.inner_text())
     old_word = head.inner_text()
+    click(main,'menu')
     click(main,'browse')
     expect(main.locator('#rvList details').first).to_be_visible()
     main.locator('#rvFilter').fill(old_word)
@@ -111,6 +113,7 @@ def exercise(ctx,base,work):
     expect(main.locator('#rvList details[open]').first).to_be_visible()
     main.keyboard.press('Escape')
     expect(main.locator('#dialog')).not_to_be_visible()
+    click(main,'menu')
     print('PASS book selection, synchronized switch and search')
 
     mini.bring_to_front()
@@ -146,11 +149,15 @@ def exercise(ctx,base,work):
     print('PASS one-step rating, original context, correction, keyboard, undo and synchronized restoration')
 
     main.bring_to_front()
+    click(main,'menu')
     swap = main.locator('[data-setting=memory_mode]').element_handle()
     main.locator('[data-setting=memory_mode]').select_option('simple')
     swap.wait_for_element_state('hidden')
     expect(main.locator('[data-setting=memory_mode]')).to_have_value('simple')
+    swap = main.locator('[data-setting=mode]').element_handle()
     main.locator('[data-setting=mode]').select_option('choice')
+    swap.wait_for_element_state('hidden')
+    click(main,'menu')
     for p in [main,mini]:
         expect(p.locator('.rvChoices .outline')).to_have_count(4)
         expect(p.locator('.rvMeaning')).to_have_count(0)
@@ -175,6 +182,7 @@ def exercise(ctx,base,work):
     assert counts(db)==before
     print('PASS switching both modes, multiple choice, no answer leak and undo')
 
+    click(main,'menu')
     click(main,'assessment')
     click(main,'start')
     qword = main.locator('#rvExam .rvWord')

@@ -34,8 +34,10 @@ window.shibeiStudyText=function(host,source={}){
 }
 function desktopAction(action){
  if(window.chrome?.webview){window.chrome.webview.postMessage(action);return}
- if(action==='mini')window.open('/#mini','shibeiMini','popup,width=355,height=465')
- else if(action==='review')go('review')
+ if(action==='mini'||action==='review'){
+  if(!window.reviewPopup||window.reviewPopup.closed)window.reviewPopup=window.open('/#mini','shibeiMini','popup,width=356,height=196')
+  else window.reviewPopup.focus()
+ }
  else window.opener?.focus()
 }
 function highlightOrigin(host,src){
@@ -96,6 +98,7 @@ async function restoreDrafts(e){
  }catch(err){report.textContent='导入中止，已导入 '+imported+' 条。'+err.message}
 }
 async function desktopRoute(){
+ if(location.hash==='#review')history.replaceState(null,'','#mini')
  const hash=location.hash
  document.body.classList.toggle('miniWindow',hash==='#mini')
  if(hash.startsWith('#locate:')){
@@ -104,7 +107,7 @@ async function desktopRoute(){
   if(!content.children.length)render()
   return locateSource(src)
  }
- if(hash==='#mini'||hash==='#review'){
+ if(hash==='#mini'){
   StudyCards.close()
   if(dialog.open)dialog.close()
   return go('review')

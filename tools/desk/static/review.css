@@ -1,17 +1,11 @@
 .rv{min-width:0;overflow-wrap:anywhere;--muted:#62708a}
-.rv .bar{align-items:center}
-.rv-main .rvCard{max-width:910px;background:white;border:1px solid var(--border);border-radius:20px;margin:24px auto;padding:24px 30px 38px}
-.rvTop,.rvSettings,.rvControls,.rvTabs{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
-.rvTop{justify-content:space-between}
-.rvTabs{border-radius:10px;padding:3px;background:#f1f4fa;gap:0}
-.rvTabs button{padding:5px 15px;color:var(--muted)}
-.rvTabs .on{background:white;font-weight:600;color:var(--blue);box-shadow:0 1px 4px #20346020;border-radius:7px}
-.rvSettings{margin-left:auto}
-.rvSettings select,.rvSettings button{max-width:215px;overflow:hidden;text-overflow:ellipsis;padding:7px 10px;font-size:13px}
-.rvInfo{font-size:13px;color:var(--muted);padding:14px 0;border-bottom:1px solid var(--border)}
+.rvControls{display:flex;align-items:center;flex-wrap:wrap;gap:5px}
+#reviewEntry{gap:6px;font-weight:500;padding:8px 12px}
+#reviewDue{font-variant-numeric:tabular-nums;font-size:12px}
+@media(max-width:980px){header .search{min-width:0;flex:1}}
+@media(max-width:530px){header .search{padding:5px;gap:2px}#reviewEntry{padding:7px 8px}#reviewDue{display:none}}
 .rvQuestion{margin:0 auto;text-align:center;padding-top:20px;max-width:670px}
 .rvQuestion h2{margin:10px 0 20px}
-.rv-main .rvQuestion{padding-top:42px;min-height:325px}
 .rvWord{font-size:clamp(29px,3.2vw,43px);font-weight:640;line-height:1.25;letter-spacing:-.02em;overflow-wrap:anywhere;text-align:center;margin-top:10px}
 .rvIPA{font-family:"Segoe UI",sans-serif;font-size:17px;margin:6px 0 22px;color:var(--muted)}
 .rvMeaning{font-size:17px;white-space:pre-line;margin:12px 0;color:#283955}
@@ -31,7 +25,6 @@
 .rvAgain{color:#ab4538;background:#fff1ec}
 .rvEmpty{display:grid;gap:8px;justify-items:center;padding:15px 0}
 .rvEmpty svg{color:#268369;width:28px;height:28px}
-.rvWide{min-width:min(250px,95%)}
 .rvSentence{font:21px/1.85 "Segoe UI",sans-serif;text-align:left;margin:0 -3px 16px}
 .rvSentence button{display:inline;user-select:text;padding:3px 6px;white-space:normal;line-height:1.6;border-radius:7px;margin:2px 0;border-bottom:2px solid #dce4f1;text-align:left;transition:opacity .15s}
 .rvSentence .focus{color:#244cc9;background:#e7edff;border-color:#758cee}
@@ -44,19 +37,25 @@
 #rvList{max-height:55vh;overflow:auto;margin:10px 0}
 #rvList>button,#rvList>details{display:block;padding:11px;text-align:left;white-space:normal;width:100%;border-bottom:1px solid var(--border)}
 #rvList>small{display:block;padding:4px 10px}
-.rv-home .bar{margin-bottom:14px}
-.rv:not(.rv-main) .rvTabs button{padding:4px 12px}
-.rv:not(.rv-main) .rvInfo{font-size:12px;padding:9px 0}
-.rv:not(.rv-main) .rvWord{font-size:27px;margin-top:0}
-.rv:not(.rv-main) .rvIPA{font-size:15px;margin:4px 0 14px}
-.rv:not(.rv-main) .rvQuestion{padding-top:14px}
-.rv:not(.rv-main) .rvQuestion h2{font-size:16px;margin:2px 0 9px}
-.rv:not(.rv-main) .rvSentence,.rv:not(.rv-main) .rvText{font-size:16px}
-.rv:not(.rv-main) .rvControls{gap:5px;margin:12px 0 0}
-.rv:not(.rv-main) .rvControls button{min-width:0;font-size:13px;padding:7px 9px}
-.rv:not(.rv-main) .rvChoices{grid-template-columns:1fr;gap:6px}
-.rv:not(.rv-main) .rvChoices .outline{min-height:36px;padding:6px 10px}
-.rv:not(.rv-main) .rvMeaning{font-size:15px}
+.rv-mini .rvQuestion h2{font-size:14px;margin:1px 0 6px}
+.rv-mini .rvSentence,.rv-mini .rvText{font-size:14px;line-height:1.45}
+.rv-mini .rvSentence{margin:3px 0 6px}
+.rv-mini .rvSentence button{line-height:1.4;padding:2px 3px;margin:1px 0;text-align:left}
+.rv-mini .rvControls{margin:8px 0 0}
+.rv-mini .rvControls button{min-width:0;font-size:13px;padding:6px 8px}
+.rv-mini .rvHint,.rv-mini .rvWhy{font-size:13px;line-height:1.6;padding:8px;margin:7px 0}
+.rv-mini .rvChoices,.miniWindow #rvExam .rvChoices{gap:5px;margin:5px 0}
+.miniWindow .rvChoices .outline{min-height:31px;padding:4px 7px;font-size:13px}
+.miniWindow .rvChoices button:last-child{grid-column:1/-1}
+.miniWindow #dialog{max-width:100vw;max-height:100dvh;height:100dvh;border:1px solid #c8d4e6;border-radius:15px;padding:6px 12px;scrollbar-width:thin}
+.miniWindow #dialog>.bar{position:sticky;top:-6px;z-index:1;background:white;gap:4px;flex-wrap:nowrap;margin:0 0 2px}
+.miniWindow #dialog h2{font-size:15px;line-height:1.35;overflow-wrap:anywhere}
+.miniWindow #dialog .tiny{padding:4px}
+.miniWindow #dialog #rvFilter,.miniWindow #dialog select{padding:5px 7px;font-size:13px}
+.miniWindow #rvList{margin:5px 0 0;max-height:calc(100dvh - 90px);scrollbar-width:thin}
+.miniWindow #rvList>button,.miniWindow #rvList>details{padding:5px;font-size:13px;overflow-wrap:anywhere}
+.miniWindow #rvExam{font-size:13px}
+.miniWindow #rvExam .rvWord{margin:0;font:22px Georgia,serif}
 body.miniWindow{background:#f5f8fc;min-width:0;overflow:hidden}
 .miniWindow #sidebar,.miniWindow #page>header{display:none!important}
 .miniWindow #page{margin:0}
@@ -66,10 +65,22 @@ body.miniWindow{background:#f5f8fc;min-width:0;overflow:hidden}
 .miniBar>button{width:27px;height:27px;padding:0;border-radius:7px;color:inherit}
 .miniBar button:hover,.miniBar .pinned{background:#e0e9fa;color:#264fb4}
 .miniBar svg{width:15px;height:15px}
-.miniBar .miniType{font-size:12px}
+.miniBar .miniTab{width:auto;padding:0 8px;font-size:13px}
+.miniBar .miniTab.on{color:#244bbe;background:#e5ecff;font-weight:600}
+.miniBar .miniTab+span{margin-left:6px}
+.miniBar .rvInfo{align-self:stretch}
+.miniBar .rvInfo span{display:none}
+.miniBar .rvInfo:after{content:'';position:absolute;top:17px;left:calc(50% - 12px);width:24px;height:3px;border-radius:3px;background:#ccd5e7}
+.miniOptions{display:grid;gap:5px;font-size:13px;color:#455977}
+.miniOptions>div{display:flex;align-items:center;justify-content:space-evenly;gap:5px}
+.miniOptions .bookPick{overflow:hidden;white-space:normal;line-height:1.3;padding:5px;background:#e8efff;color:#2246ae}
+.miniOptions small{font-size:12px}
+.miniOptions button{padding:3px 7px}
+.miniOptions select{font-size:13px;border:1px solid #dae2f2;background:white;padding:4px;border-radius:7px}
+.rv-mini .rvQuestion:has(.rvChoices) .rvWord{display:inline;font-size:21px}
+.rv-mini .rvQuestion:has(.rvChoices) .rvIPA{display:inline;margin-left:6px;font-size:13px}
 .rv-mini .miniBar .rvInfo{flex:1;min-width:0;padding:0 5px;border:0;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
-.rv-mini.compact .rvInfo{color:transparent}
-.rv-mini .miniBar .rvResult{color:#286661;padding:0;background:none;margin:0;font-size:12px}
+.rv-mini .miniBar .rvResult{color:#286661;padding:0;background:none;margin:0 0 0 6px;font-size:12px}
 .rv.rv-mini .rvQuestion{flex:1;width:100%;min-height:0;overflow:auto;padding:6px 3px;scrollbar-width:thin}
 .rv.rv-mini.brush .rvQuestion{display:flex;flex-direction:column;overflow:hidden;padding:0}
 .rv-mini .miniFace{min-height:0;overflow:auto;scrollbar-width:thin;align-content:safe center;flex:1;padding:4px}
@@ -86,7 +97,7 @@ body.miniWindow{background:#f5f8fc;min-width:0;overflow:hidden}
 .rv.rv-mini.brush .rvControls .yes{background:#dceceb;color:#175f58}
 .rv.rv-mini.brush .rvControls button:hover,.rv.rv-mini .rvChoices button:last-child:hover{filter:brightness(.94)}
 .rv-mini kbd{display:inline!important;font:11px "Segoe UI",sans-serif;opacity:.8;border:0;background:transparent;padding:0}
-.rv.rv-mini .rvChoices{margin:12px 0}
+.rv.rv-mini .rvChoices{margin:5px 0 0}
 .rv.rv-mini .rvChoices .outline{background:white;white-space:normal}
 .rv.rv-mini .rvChoices button:last-child{flex:none}
 .rv.rv-mini .rvEmpty{gap:2px;padding:2px 0}
@@ -99,4 +110,3 @@ body.miniWindow{background:#f5f8fc;min-width:0;overflow:hidden}
 .importDrafts{margin:12px 0;color:var(--muted)}
 .importDrafts summary{cursor:pointer}
 .scPlay button[data-card-action=collect]{color:var(--blue);margin-left:auto}
-@media(max-width:750px){.rv-main .rvCard{padding:12px 14px 20px}.rvSettings{order:3;width:100%}.rvChoices{grid-template-columns:1fr}.rvSentence{font-size:18px}}

@@ -9,7 +9,9 @@ using System.Windows.Forms;
 namespace Shibei {
     // The tab has no web view and never activates. The real card stays mounted when hidden.
     internal sealed class EdgeTab : Form {
-        internal EdgeTab(bool isolated) {
+        readonly Bitmap logo;
+        internal bool Held;
+        internal EdgeTab(bool isolated, Icon icon) {
             Text = "拾贝 · 贴边";
             FormBorderStyle = FormBorderStyle.None;
             ControlBox = false;
@@ -20,8 +22,22 @@ namespace Shibei {
             TopMost = !isolated;
             if (isolated) Opacity = 0;
             DoubleBuffered = true;
-            BackColor = Color.FromArgb(83, 108, 199);
+            BackColor = Color.FromArgb(53,94,209);
             Cursor = Cursors.Hand;
+            var path=Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,@"..\..\desk\static\shibei.ico"));
+            // Decode the PNG-compressed ICO through Windows. Framework Icon.ToBitmap
+            // assumes a BMP frame for some icon sizes when loaded directly from disk.
+            try {
+                if (File.Exists(path)) {
+                    using (var artwork=new Icon(path,128,128))
+                    using (var handle=Icon.FromHandle(artwork.Handle)) logo=handle.ToBitmap();
+                }
+            } catch (ArgumentException) {} catch (IOException) {}
+            if (logo==null) logo=icon.ToBitmap();
+        }
+        protected override void Dispose(bool disposing) {
+            if (disposing && logo!=null) logo.Dispose();
+            base.Dispose(disposing);
         }
         protected override bool ShowWithoutActivation { get { return true; } }
         protected override CreateParams CreateParams {
@@ -37,13 +53,9 @@ namespace Shibei {
         }
         protected override void OnPaint(PaintEventArgs e) {
             var g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            float t = Math.Min(Width, Height);
-            using (var pen = new Pen(Color.FromArgb(225,234,255), t * .22f)) {
-                pen.StartCap = pen.EndCap = LineCap.Round;
-                if (Height > Width) g.DrawLine(pen, Width/2, Height*.34f, Width/2, Height*.66f);
-                else g.DrawLine(pen, Width*.34f, Height/2, Width*.66f, Height/2);
-            }
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.DrawImage(logo,ClientRectangle);
         }
     }
 
@@ -56,7 +68,10 @@ namespace Shibei {
         readonly Stopwatch idle = new Stopwatch();
         Rectangle anchor;
         DockStyle side;
-        bool pinned, large, dragging, passive, layoutReady, entered, typing, waitForLeave;
+        bool pinned, dragging, passive, layoutReady, entered, typing, waitForLeave, moved, floatingShell;
+        Point grab, initial;
+        readonly Stopwatch hoverTime = new Stopwatch();
+        const int TileSize=44;
         protected override bool ShowWithoutActivation { get { return passive || (mini && service.Isolated); } }
         internal static void PreventActivation(ref Message m) {
             // WinForms can reapply TopMost during Show even with ShowWithoutActivation.
@@ -67,12 +82,49 @@ namespace Shibei {
 
         void InitializeMini() {
             FormBorderStyle = FormBorderStyle.None;
-            strip = new EdgeTab(service.Isolated);
-            strip.MouseEnter += delegate { if (strip.Visible && !waitForLeave) ShowCard(true); };
-            strip.MouseDown += delegate { if (strip.Visible) Open("mini"); };
+            strip = new EdgeTab(service.Isolated, Icon);
+            strip.MouseHover += delegate {
+                if (strip.Visible && !strip.Held && !waitForLeave && MouseButtons==MouseButtons.None) ShowCard(true);
+            };
+            strip.MouseDown += delegate(object sender, MouseEventArgs e) {
+                if (e.Button!=MouseButtons.Left) return;
+                grab=e.Location; initial=strip.Location;
+                strip.Held=true; moved=false; strip.Capture=true;
+                hoverTime.Reset();
+            };
+            strip.MouseMove += delegate(object sender, MouseEventArgs e) {
+                if (!strip.Held) return;
+                var pt=strip.PointToScreen(e.Location);
+                pt.Offset(-grab.X,-grab.Y);
+                if (!moved && Math.Abs(pt.X-initial.X)<Px(4) && Math.Abs(pt.Y-initial.Y)<Px(4)) return;
+                moved=true;
+                strip.Cursor=Cursors.SizeAll;
+                strip.Location=pt;
+            };
+            strip.MouseUp += delegate(object sender, MouseEventArgs e) {
+                if (!strip.Held || e.Button!=MouseButtons.Left) return;
+                EndTileDrag();
+                if (!moved) Open("mini");
+            };
+            strip.MouseCaptureChanged += delegate {
+                if (strip.Held && !strip.Capture) BeginInvoke(new Action(EndTileDrag));
+            };
             tracker = new Timer { Interval = 40 };
             tracker.Tick += delegate { TrackPointer(MousePosition); };
             Disposed += delegate { tracker.Dispose(); strip.Dispose(); };
+        }
+        void EndTileDrag() {
+            if (!strip.Held) return;
+            strip.Held=false;
+            strip.Capture=false;
+            strip.Cursor=Cursors.Hand;
+            if (!moved) return;
+            var tile=strip.Bounds;
+            side=Nearest(tile,Screen.FromRectangle(tile).WorkingArea);
+            floatingShell=side==DockStyle.None;
+            waitForLeave=true;
+            LayoutMini(tile);
+            SaveBounds();
         }
         static void Round(Form form, int radius) {
             int d = Math.Min(2*radius, Math.Min(form.Width, form.Height));
@@ -87,20 +139,24 @@ namespace Shibei {
         }
         void PlaceMini() {
             var work = Screen.PrimaryScreen.WorkingArea;
+            Rectangle tile=Rectangle.Empty;
             side = DockStyle.Right;
             anchor = new Rectangle(work.Right-Px(356),work.Top+(work.Height-Px(196))/2,Px(356),Px(196));
             try {
                 if (File.Exists(stateFile)) {
                     var p = Array.ConvertAll(File.ReadAllText(stateFile).Split(','),int.Parse);
-                    if (p.Length==5 && p[2]>0 && p[3]>0 && p[4]>=0 && p[4]<=4) {
+                    if ((p.Length==5 || p.Length==7) && p[2]>0 && p[3]>0 && p[4]>=0 && p[4]<=4) {
                         anchor = new Rectangle(p[0],p[1],p[2],p[3]);
                         side = (DockStyle)p[4];
-                        if (side==DockStyle.None) side = Nearest(anchor,Screen.FromRectangle(anchor).WorkingArea);
+                        if (p.Length==7) {
+                            tile=new Rectangle(p[5],p[6],Px(TileSize),Px(TileSize));
+                            floatingShell=side==DockStyle.None;
+                        } else if (side==DockStyle.None) side = Nearest(anchor,Screen.FromRectangle(anchor).WorkingArea);
                     }
                 }
             } catch (IOException) {} catch (FormatException) {} catch (OverflowException) {}
             Bounds = anchor;
-            LayoutMini();
+            LayoutMini(tile.IsEmpty?anchor:tile);
         }
         DockStyle Nearest(Rectangle r, Rectangle work) {
             int[] gaps = { work.Left-r.Left, r.Right-work.Right, work.Top-r.Top, r.Bottom-work.Bottom };
@@ -124,39 +180,46 @@ namespace Shibei {
                                  Math.Max(work.Top,Math.Min(work.Bottom-h,y)),w,h);
         }
         void LayoutMini() {
-            if (IsDisposed || dragging) return;
-            var work=Screen.FromRectangle(anchor).WorkingArea;
-            anchor=Fit(anchor,work,356,196);
-            Bounds=large ? Fit(anchor,work,520,430) : anchor;
+            LayoutMini(placed?strip.Bounds:anchor);
+        }
+        void LayoutMini(Rectangle center) {
+            if (IsDisposed || dragging || strip.Held) return;
+            var work=Screen.FromRectangle(center).WorkingArea;
+            var tab=Fit(center,work,TileSize,TileSize);
+            anchor=Fit(tab,work,356,196);
+            Bounds=anchor;
             Round(this,Px(15));
-            bool vertical=side==DockStyle.Left || side==DockStyle.Right;
-            var tab=Fit(anchor,work,vertical?10:64,vertical?64:10);
             strip.MaximumSize=tab.Size;
             strip.Bounds=tab;
-            Round(strip,Px(5));
+            Round(strip,Px(11));
         }
         void FinishDrag() {
             side=Nearest(Bounds,Screen.FromRectangle(Bounds).WorkingArea);
             anchor=Bounds;
             dragging=false;
             typing=false;
-            LayoutMini();
+            floatingShell=false;
+            LayoutMini(anchor);
             entered=true;
             idle.Restart();
         }
         void TrackPointer(Point pt) {
-            if (dragging || MouseButtons!=MouseButtons.None) { idle.Restart(); return; }
+            if (dragging || strip.Held || MouseButtons!=MouseButtons.None) { idle.Restart(); hoverTime.Reset(); return; }
             if (strip.Visible) {
-                if (!strip.Bounds.Contains(pt)) waitForLeave=false;
-                else if (!waitForLeave) ShowCard(true);
+                if (!strip.Bounds.Contains(pt)) { waitForLeave=false; hoverTime.Reset(); }
+                else if (!waitForLeave) {
+                    if (!hoverTime.IsRunning) hoverTime.Start();
+                    if (hoverTime.ElapsedMilliseconds>=320) ShowCard(true);
+                }
                 return;
             }
-            if (!Visible || !layoutReady || pinned || side==DockStyle.None) return;
+            if (!Visible || !layoutReady || pinned || (side==DockStyle.None && !floatingShell)) return;
             if (Bounds.Contains(pt)) { entered=true; typing=false; idle.Restart(); return; }
             if (typing && ContainsFocus) { idle.Restart(); return; }
             if (idle.ElapsedMilliseconds >= (entered?180:3000)) Retract();
         }
         void ShowCard(bool hover) {
+            hoverTime.Reset();
             strip.Hide();
             passive=hover;
             try {
@@ -172,7 +235,8 @@ namespace Shibei {
             tracker.Start();
         }
         internal void Retract() {
-            if (side==DockStyle.None || pinned || !layoutReady) { Stow(); return; }
+            if (!layoutReady) { Stow(); return; }
+            if (side==DockStyle.None) floatingShell=true;
             SaveBounds();
             waitForLeave=strip.Bounds.Contains(MousePosition);
             var previous=GetForegroundWindow();
@@ -196,10 +260,9 @@ namespace Shibei {
                 if (dragging) { FinishDrag(); SaveBounds(); }
                 return;
             }
-            if (msg!="mini:compact" && msg!="mini:large" && msg!="mini:compact:pin" && msg!="mini:large:pin") return;
-            bool grow=msg.StartsWith("mini:large",StringComparison.Ordinal);
+            if (msg!="mini:compact" && msg!="mini:compact:pin") return;
             pinned=msg.EndsWith(":pin",StringComparison.Ordinal);
-            if (!layoutReady || grow!=large) { large=grow; LayoutMini(); }
+            if (!layoutReady) LayoutMini();
             layoutReady=true;
             idle.Restart();
         }

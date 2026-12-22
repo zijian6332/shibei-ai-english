@@ -105,7 +105,6 @@ namespace Shibei {
             bool miniKey = !service.Isolated && sink.Bind(2, Keys.R);
             menu.Items.Add("打开拾贝" + (mainKey ? "     Ctrl+Alt+B" : ""), null, delegate { Dispatch("main"); });
             menu.Items.Add("展开或收起刷词小窗" + (miniKey ? "     Ctrl+Alt+R" : ""), null, delegate { Dispatch("toggle"); });
-            menu.Items.Add("进入复习", null, delegate { Dispatch("review"); });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("退出拾贝", null, delegate { Dispatch("exit"); });
             tray = new NotifyIcon { Icon = appIcon, Text = "拾贝 · AI 英语学习中心", ContextMenuStrip = menu, Visible = !service.Isolated };
@@ -138,6 +137,7 @@ namespace Shibei {
         }
         void Dispatch(string command) {
             if (closing) return;
+            if (command == "review") command = "mini";
             if (!ready) {
                 // Keep the most recent request for each window while the service boots.
                 if (pending.Contains("exit")) return;

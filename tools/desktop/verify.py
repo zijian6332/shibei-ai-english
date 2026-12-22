@@ -124,7 +124,8 @@ def verify(browser):
     mini.wait_for_function("location.hash==='#mini' && window.ready")
     assert not main.evaluate("!!window.stowed")
     mini.evaluate("window.chrome.webview.postMessage('review')")
-    main.wait_for_function("location.hash==='#review'")
+    main.wait_for_timeout(200)
+    assert main.evaluate("!location.hash")
     assert not mini.evaluate("!!window.stowed")
     command("mini")
     target = {"id":"资料", "index":3, "query":"a&b # 10%"}
@@ -132,7 +133,8 @@ def verify(browser):
     main.wait_for_function("location.hash.startsWith('#locate:')")
     assert main.evaluate("JSON.parse(decodeURIComponent(location.hash.slice(8)))") == target
     command("review")
-    main.wait_for_function("location.hash==='#review'")
+    main.wait_for_timeout(200)
+    assert main.evaluate("location.hash.startsWith('#locate:')")
     command("main")
     assert len(ctx.pages)==2 and len([r for r in checks if r[0]=="/"])==2
     assert external and not any(external), external
