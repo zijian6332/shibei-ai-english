@@ -34,9 +34,9 @@ class Newspaper(unittest.TestCase):
         self.select=self.enterContext(patch.object(news_editor,'edit',side_effect=self.edit))
 
     @staticmethod
-    def edit(day,candidates,history,less):
+    def edit(day,candidates,history,less,size=6):
         return [dict(item=x['id'],title=x['title'],topic='Science',reason='新发现',deck='A public report.',
-                     ai=True,related_ids=[f'{15:024x}'] if x['id']==f'{0:024x}' else []) for x in candidates[:6]]
+                     ai=True,related_ids=[f'{15:024x}'] if x['id']==f'{0:024x}' else []) for x in candidates[:size]]
 
     def test_saved_pages_and_related_reports(self):
         page=press.dispatch(dict(op='front'))
@@ -48,17 +48,35 @@ class Newspaper(unittest.TestCase):
         self.assertEqual(old['stories'],page['stories'])
         self.assertEqual(old['less'],['Science'])
         self.assertEqual(self.select.call_count,1)
-        second=press.dispatch(dict(op='next',day=page['day'],number=1))
+        self.assertEqual(press.dispatch(dict(op='preferences'))['count'],6)
+        self.assertTrue(press.dispatch(dict(op='next',day=page['day'],number=1))['limited'])
+        self.assertEqual(self.select.call_count,1)
+        press.dispatch(dict(op='preferences',count=9))
+        second=press.publish(self.today+dt.timedelta(days=1))
         self.assertEqual(self.select.call_args.args[-1],['Science'])
         self.assertEqual(len(self.select.call_args.args[1]),9)
-        self.assertEqual(second['number'],2)
-        self.assertTrue(press.dispatch(dict(op='get',day=page['day'],number=1))['has_next'])
-        third=press.publish(self.today+dt.timedelta(days=1))
-        self.assertEqual(len(third['stories']),3)
-        self.assertEqual(len(press.dispatch(dict(op='archive'))['issues']),3)
+        self.assertEqual(second['number'],1)
+        self.assertEqual(len(second['stories']),9)
+        self.assertEqual(len(press.dispatch(dict(op='archive'))['issues']),2)
         self.assertTrue(press.publish(self.today+dt.timedelta(days=1),after=1)['exhausted'])
-        self.assertEqual(len(press.dispatch(dict(op='archive'))['issues']),3)
+        self.assertEqual(len(press.dispatch(dict(op='archive'))['issues']),2)
         self.assertEqual(press.dispatch(dict(op='less',topic='Science',enabled=False))['less'],[])
+
+    def test_daily_size_applies_to_next_edition_and_preserves_archive(self):
+        first=press.dispatch(dict(op='front'))
+        self.assertEqual(len(first['stories']),6)
+        press.dispatch(dict(op='preferences',count=3))
+        self.assertEqual(press.dispatch(dict(op='front')),first)
+        second=press.publish(self.today+dt.timedelta(days=1))
+        self.assertEqual(len(second['stories']),3)
+        self.assertFalse(set(s['item'] for s in first['stories'])&set(s['item'] for s in second['stories']))
+        self.assertEqual(self.select.call_count,2)
+        self.assertEqual(press.dispatch(dict(op='front')),first)
+        self.assertEqual(len(press.dispatch(dict(op='archive'))['issues']),2)
+        for count in (0,5,10,True,'3'):
+            with self.assertRaises(ValueError):
+                press.dispatch(dict(op='preferences',count=count))
+        self.assertEqual(press.dispatch(dict(op='preferences'))['count'],3)
 
     def test_concurrent_initial_load(self):
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:

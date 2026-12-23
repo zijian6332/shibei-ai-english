@@ -1,12 +1,27 @@
 """Build sentence-sized practice units without editing the original subtitles."""
+from functools import lru_cache
 from pathlib import Path
-import hashlib,json,logging,re,threading
+import hashlib,html,json,logging,re,threading
 import library as lib
 import clip_sync
 
 CACHE=lib.ROOT/'config/sentence-cache'
 LOCK=threading.RLock()
 ABBREV={'mr.','mrs.','ms.','dr.','prof.','st.','jr.','sr.','e.g.','i.e.','vs.','no.','fig.','u.s.','u.k.'}
+
+def cues(path):
+    text=path.read_text(encoding="utf-8-sig",errors="replace")
+    for block in re.split(r"\n\s*\n",text):
+        timing = re.search(r"(?m)^((?:\d+:)?\d+:\d+[.,]\d+)\s*-->\s*((?:\d+:)?\d+:\d+[.,]\d+).*\n",block)
+        if not timing:
+            continue
+        def seconds(value):
+            result=0
+            for part in value.replace(",",".").split(":"):
+                result=result*60+float(part)
+            return result
+        line=html.unescape(re.sub("<[^>]*>", "",block[timing.end():])).replace("\\h"," ")
+        yield [seconds(timing[1]),seconds(timing[2])," ".join(line.strip("\ufeff").split())]
 
 def endmark(word,following):
     w=word.rstrip(')"”’\']}')
@@ -68,12 +83,34 @@ def units(cues,media=None):
         out.append([round(start,3),round(max(end,start+.08),3),text])
     return out,aligned
 
+def _media_stamp(media):
+    stat=media.stat() if media and media.is_file() else None
+    return stat and (stat.st_size,stat.st_mtime_ns)
+
+def _cache_path(cues,stamp):
+    digest=hashlib.sha256(lib.dump(['v1',cues,stamp]).encode()).hexdigest()
+    return CACHE/(digest+'.json')
+
+@lru_cache(maxsize=24)
+def _subtitle_digest(path,sub_stamp,media_stamp):
+    return _cache_path(list(cues(path)),media_stamp)
+
+@lru_cache(maxsize=24)
+def _cached_text(path,stamp):
+    lines=[' '.join(row[2].split()) for row in json.loads(path.read_text(encoding='utf8'))['rows']]
+    return ' '.join(lines),lines
+
+def cached_text(item):
+    """Read existing aligned English only. Never run ASR, fetch or write for review."""
+    sub=Path(item['sub'])
+    media=Path(item['file']) if item.get('file') else None
+    cached=_subtitle_digest(sub,_media_stamp(sub),_media_stamp(media))
+    return _cached_text(cached,_media_stamp(cached))
+
 def build(item,cues):
     if not cues:return []
     media=Path(item['file']) if item.get('file') else None
-    stat=media.stat() if media and media.is_file() else None
-    digest=hashlib.sha256(lib.dump(['v1',cues,stat and (stat.st_size,stat.st_mtime_ns)]).encode()).hexdigest()
-    path=CACHE/(digest+'.json')
+    path=_cache_path(cues,_media_stamp(media))
     # Preview clips already have local ASR timings. Avoid decoding up to 20
     # minutes of a long episode and running a second speech model for a preview.
     # Keep existing alignments and the standard full-subtitle path unchanged.

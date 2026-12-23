@@ -5,10 +5,26 @@ const icon=n=>n?' <i data-lucide="'+n+'"></i>':''
 const icons=()=>lucide.createIcons()
 const btn=(a,i,label='',id='',cls='',tip='')=>`<button type="button" class="${cls}" data-act="${a}" data-id="${esc(id)}" title="${esc(tip||label)}" aria-label="${esc(tip||label)}">${icon(i)}${esc(label)}</button>`
 const bar=(l,r='')=>`<div class="bar">${l}${r}</div>`
+function detailMore(actions){
+ return actions?`<details class="detailMore"><summary aria-label="更多操作" title="更多操作">${icon('ellipsis')}更多</summary><div class="detailMoreActions">${actions}</div></details>`:''
+}
+function detailToolbar(left,actions,extra=''){
+ return `<div class="detailToolbar"><div class="detailToolbarBack">${left}</div><div class="detailToolbarActions">${actions}${extra}</div></div>`
+}
+document.addEventListener('click',e=>{
+ for(const menu of document.querySelectorAll('.detailMore[open]')){
+  if(!menu.contains(e.target)||e.target.closest('.detailMoreActions button'))menu.open=false
+ }
+})
+document.addEventListener('keydown',e=>{
+ if(e.key!=='Escape')return
+ const menu=document.querySelector('.detailMore[open]')
+ if(menu){e.preventDefault();e.stopPropagation();menu.open=false;menu.querySelector('summary').focus()}
+},true)
 const fmt=t=>[Math.floor(t/60),Math.floor(t%60)].map(v=>String(v).padStart(2,'0')).join(':')
 const kinds=['视频','播客','博客','资讯'], levels={beginner:'入门',intermediate:'进阶',advanced:'挑战'}
 const symbols={'视频':'film','播客':'headphones','论文':'file-text','博客':'notebook-text','资讯':'newspaper'}
-const tabs={today:['house','今日学习'],daily:['sparkles','AI 前沿'],papers:['book-open-text','论文精读'],all:['library-big','资料库'],star:['star','我的收藏']}
+const tabs={today:['house','今日学习'],daily:['sparkles','AI 前沿'],papers:['book-open-text','论文精读'],all:['library-big','资料库'],star:['star','我的收藏'],saved:['notebook-tabs','词句收录']}
 let db,view='today',current='',filters={},timer,tick=0,lines=[],active=-1,loop=-1,scroll=0
 const byId=id=>db.items.find(x=>x.id===id)
 const group=id=>db.groups.find(x=>x.id===Number(id))
@@ -30,7 +46,17 @@ async function load(){db=await api('state')}
 const sidebarToggle=$('#toggle'),drawerWidth=matchMedia('(max-width:940px)')
 const sidebarKey='shibei:sidebar-collapsed'
 let compactSidebar=false
+let sidebarMotionTimer
 try{compactSidebar=localStorage.getItem(sidebarKey)==='1'}catch{}
+function stopSidebarMotion(){
+ clearTimeout(sidebarMotionTimer)
+ document.documentElement.classList.remove('sidebarMotion')
+}
+function animateSidebar(){
+ clearTimeout(sidebarMotionTimer)
+ document.documentElement.classList.add('sidebarMotion')
+ sidebarMotionTimer=setTimeout(stopSidebarMotion,300)
+}
 function syncSidebar(){
  const drawer=drawerWidth.matches
  const expanded=drawer?side.classList.contains('visible'):!compactSidebar
@@ -38,13 +64,15 @@ function syncSidebar(){
  const label=drawer?(expanded?'关闭菜单':'打开菜单'):(expanded?'收起侧栏':'展开侧栏')
  sidebarToggle.setAttribute('aria-expanded',String(expanded))
  sidebarToggle.setAttribute('aria-label',label)
- sidebarToggle.title=label
+ sidebarToggle.title=label+' · Ctrl+Shift+S'
 }
 function closeDrawer(){
+ if(side.classList.contains('visible')&&drawerWidth.matches)animateSidebar()
  side.classList.remove('visible')
  syncSidebar()
 }
 sidebarToggle.onclick=()=>{
+ animateSidebar()
  if(drawerWidth.matches)side.classList.toggle('visible')
  else{
   compactSidebar=!compactSidebar
@@ -52,16 +80,34 @@ sidebarToggle.onclick=()=>{
  }
  syncSidebar()
 }
-drawerWidth.addEventListener('change',closeDrawer)
+drawerWidth.addEventListener('change',()=>{
+ stopSidebarMotion()
+ side.classList.remove('visible')
+ syncSidebar()
+})
 document.addEventListener('pointerdown',e=>{
  if(side.classList.contains('visible')&&!dialog.open&&!side.contains(e.target)&&!sidebarToggle.contains(e.target))closeDrawer()
 })
 document.addEventListener('keydown',e=>{
+ if(e.ctrlKey&&e.shiftKey&&!e.altKey&&!e.metaKey&&e.code==='KeyS'&&!e.isComposing&&$('#page>header').offsetHeight&&!document.querySelector('dialog[open],.scPopup')){
+  e.preventDefault()
+  if(!e.repeat)sidebarToggle.click()
+  return
+ }
  if(e.key==='Escape'&&side.classList.contains('visible')&&!document.querySelector('dialog[open],.scPopup')){
   e.preventDefault();closeDrawer();sidebarToggle.focus()
  }
 },true)
 syncSidebar()
+// Only hide the in-page control once the desktop frame acknowledges it.
+if(window.chrome?.webview&&location.hash!=='#mini'){
+ const bridge=window.chrome.webview
+ bridge.addEventListener('message',e=>{
+  if(e.data==='sidebar:ready')document.documentElement.classList.add('nativeSidebar')
+  if(e.data==='sidebar:toggle'&&!document.querySelector('dialog[open]')&&$('#page>header').offsetHeight)sidebarToggle.click()
+ })
+ new ResizeObserver(([entry])=>bridge.postMessage(entry.contentRect.height?'sidebar:on':'sidebar:off')).observe($('#page>header'))
+}
 // Keep the logo mounted while navigation and study progress update.
 const pearlLogo=$('#pearlLogo')
 let pearlTimer
@@ -88,24 +134,52 @@ function groupTags(parent=null){
 }
 function nav(){
  function tab(k,name,i){
-  return `<button class="nav ${view===k?'active':''}" data-act="go" data-id="${k}" title="${esc(name)}" aria-label="${esc(name)}"${view===k?' aria-current="page"':''}>${icon(i)}<span>${esc(name)}</span></button>`
+  const selected=view===k||(k==='all'&&view.startsWith('g'))
+  return `<button class="nav ${selected?'active':''}" data-act="go" data-id="${k}" title="${esc(name)}" aria-label="${esc(name)}"${selected?' aria-current="page"':''}>${icon(i)}<span>${esc(name)}</span></button>`
  }
  $('#sidebarNav').innerHTML=Object.entries(tabs).map(([k,[i,l]])=>tab(k,l,i)).join('')+
- btn('collections','folders','','','nav collectionsButton'+(view.startsWith('g')?' active':''),'我的合集')+
- `<div class="subhead">我的合集${btn('group','plus','','','','新建合集')}</div><div class="tagList">${groupTags()}</div><div class="space"></div><div class="tools">
+ `<div class="space"></div><div class="tools">
  <button class="nav" data-act="settings" title="设置" aria-label="设置">${icon('settings')}<span>设置</span></button></div>`
 }
 function settings(){
  const failed=db.feeds.filter(f=>f.error).length
  modal('设置','<div class="settingsLinks">'+
+ btn('reviewSettings','sliders-horizontal','单词卡设置')+
+ btn('pressSettings','newspaper','AI 前沿')+
  btn('feeds','rss','管理订阅 · '+db.feeds.length+' 个来源'+(failed?' · '+failed+' 个异常':''))+
- btn('browse','folders','按来源与专栏浏览')+btn('refresh','refresh-cw','立即刷新订阅')+'</div>'+
- '<small>AI 前沿每天出一期英文报纸。按近 14 天公开订阅的标题、摘要、日期和来源选稿，每版最多 6 条。仅手动选择「少看这类」影响未来排版。未启用思考模式。点开文章时才获取正文。</small>'+
- '<details class="importDrafts"><summary>导入旧版随手记草稿</summary><p>旧版仍在运行时，用原来打开拾贝的浏览器导出，再选择备份。两个入口的草稿分别保存。已有内容不会被覆盖。</p>'+
- btn('app','external-link','旧版 18762','draft18762','link')+btn('app','external-link','旧版 18763','draft18763','link')+
- '<input id="importDrafts" type="file" accept=".json" multiple aria-label="选择草稿备份"><p role="status"></p></details>'+
- '<small>拾贝 0.3.0 · 词典、复习和字幕识别在本机运行。使用 AI 释义、翻译、讲解、语法、问答或出题时会将相关文字发给已配置的模型。收录的单词和句子分别安排复习。</small>')
- $('#importDrafts').onchange=restoreDrafts
+ btn('resourcesSettings','folder','资料管理')+
+ btn('llmSettings','brain-circuit','AI 模型')+'</div>'+
+ '<small class="settingsVersion">拾贝 0.3.0</small>')
+}
+async function pressSettings(){
+ const settingsForm=dialog.querySelector('form')
+ await pressSettings.pending
+ const {count,counts}=await api('press',{op:'preferences'})
+ if(!dialog.open||dialog.querySelector('form')!==settingsForm)return
+ const options=counts.map((n,i)=>{
+  return '<label><input type="radio" name="count" value="'+n+'" '+(n===count?'checked':'')+'><span class="pressAmountTile"><b>'+['少','中','多'][i]+'</b><span>'+n+' 篇</span></span></label>'
+ }).join('')
+ modal('AI 前沿','<fieldset class="pressAmount"><legend>每日文章数量</legend><div class="pressAmountChoices">'+options+'</div></fieldset>'+
+  '<small>每天一版，调整后从下次出刊起生效。<span class="pressAmountStatus" role="status"></span></small>')
+ const group=dialog.querySelector('.pressAmount'),status=dialog.querySelector('.pressAmountStatus'),error=dialog.querySelector('#err')
+ error.setAttribute('role','alert')
+ let confirmed=count,revision=0
+ group.onchange=e=>{
+  const value=Number(e.target.value),request=++revision
+  status.textContent='正在保存…';error.textContent=''
+  // Send preference changes in selection order, including when the dialog is reopened.
+  pressSettings.pending=(pressSettings.pending||Promise.resolve()).then(async()=>{
+   try{
+    confirmed=(await api('press',{op:'preferences',count:value})).count
+    if(request===revision)status.textContent='已保存'
+   }catch(err){
+    if(request!==revision)return
+    group.querySelector('input[value="'+confirmed+'"]').checked=true
+    status.textContent='';error.textContent='保存失败，请重试。'+err.message
+    if(!dialog.open)toast(error.textContent)
+   }
+  })
+ }
 }
 const star=x=>btn('star','star','',x.id,'tiny '+(x.star?'star':''),x.star?'取消收藏':'收藏')
 const badge=x=>levels[x.level]?`<span class="badge ${x.level}">${levels[x.level]}</span>`:''
@@ -180,19 +254,29 @@ function listing(){
    modes[mode](x)&&(!filters.local||x.local)&&['source','series','platform'].every(k=>!filters[k]||x[k]===filters[k])&&
    [x.title,x.source,x.series,x.platform,x.column,...(x.tags||[])].join(' ').toLowerCase().includes(q))
  found.sort((a,b)=>(mode==='最新收录'?0:b.touched-a.touched||Number(b.local)-Number(a.local))||(b.date||'').localeCompare(a.date||''))
- const more=g?btn('rename','pencil','',g.id,'','重命名')+btn('remove','trash-2','',g.id,'','删除合集'):view==='all'?btn('feeds','rss','管理订阅','','link'):''
+ const more=g?btn('rename','pencil','',g.id,'','重命名')+btn('remove','trash-2','',g.id,'','删除合集'):''
  const scope=filters.local?'本地视频':filters.series||filters.source||filters.platform
  const pills=Object.keys(modes).filter(k=>view==='all'||k!=='最新收录').map(k=>btn('filter','',k,k,k===mode?'chosen':'')).join('')
  content.innerHTML=bar('<h1>'+esc(g?g.name:tabs[view][1])+'</h1>','<div class="row">'+more+'</div>')+
  '<div class="row libPills">'+(g?'':pills)+(scope?btn('reset','x',scope,'','soft'):'')+'<div class="space"></div><small>'+found.length+' 条</small></div>'+
  '<div class="shelf">'+(found.map(libraryRow).join('')||'<div class="blank">'+(g?'在资料旁点击文件夹图标，即可加入合集。':view==='star'?'点击资料旁的星标即可收藏。':'暂无匹配资料')+'</div>')+'</div>'
 }
-function render(){if(view==='review'){mountReview(content);return}nav();if(view==='papers'){paperShelf();icons();return}if(view==='daily')dailyStory(filters.origin);else if(view==='today')home();else listing();downloadStatus();icons()}
+function render(){
+ if(view==='review')return mountReview(content)
+ nav()
+ if(view==='saved'){mountSaved(content);icons();return}
+ if(view==='papers'){paperShelf();icons();return}
+ if(view==='daily')dailyStory(filters.origin)
+ else if(view==='today')home()
+ else listing()
+ downloadStatus()
+ icons()
+}
 function downloadStatus(){
  $('#queue')?.remove()
  if(current)return
  const tasks=Object.entries(db.tasks).filter(([id])=>byId(id))
- if(!tasks.length||view==='daily')return
+ if(!tasks.length||view==='daily'||view==='saved')return
  const busy=tasks.filter(([,r])=>r.running).length,errors=tasks.filter(([,r])=>r.error)
  const box=document.createElement('div');box.id='queue';box.className='panel'
  box.innerHTML='<div class="row"><b>本次下载</b><span>已就绪 '+(tasks.length-busy-errors.length)+'　处理中 '+busy+'　失败 '+errors.length+'</span></div>'+errors.map(([id,r])=>'<div class="row"><span class="error space">'+esc(byId(id).title)+' · '+esc(r.error)+'</span>'+btn('download','refresh-cw','重试',id,'link')+'</div>').join('')
@@ -201,8 +285,10 @@ function downloadStatus(){
 function leave(){playWhenReady='';resetLesson();const p=$('#player');if(p){p.onpause=p.ontimeupdate=p.onended=null;p.pause();persist(p)}current='';active=loop=-1;lines=[]}
 function go(v,f={}){leave();if(location.hash&&location.hash!=="#mini")history.replaceState(null,"",location.pathname);filters=f;search.value='';search.placeholder=v==='papers'?'搜索已导入的论文':'搜索资料、专栏或标签';view=v;closeDrawer();render();window.scrollTo(0,0)}
 
-function modal(title,body,submit,fn){
- dialog.innerHTML=bar('<h2>'+esc(title)+'</h2>',btn('close','x','','','tiny','关闭'))+'<form>'+body+'<div id="err" class="error"></div>'+(submit?'<div class="actions row">'+btn('close','','取消')+'<button class="primary" type="submit">'+esc(submit)+'</button></div>':'')+'</form>'
+function modal(title,body,submit,fn,tools=''){
+ const close=btn('close','x','','','tiny','关闭')
+ const actions=tools?'<div class="detailToolbarActions">'+tools+close+'</div>':close
+ dialog.innerHTML=bar('<h2>'+esc(title)+'</h2>',actions)+'<form>'+body+'<div id="err" class="error"></div>'+(submit?'<div class="actions row">'+btn('close','','取消')+'<button class="primary" type="submit">'+esc(submit)+'</button></div>':'')+'</form>'
  const form=dialog.querySelector('form')
  form.onsubmit=async e=>{e.preventDefault();const b=form.querySelector('[type=submit]');if(!b)return;b.disabled=true
  try{const f=new FormData(form);await fn(Object.fromEntries(f),f);dialog.close()}catch(err){toast(err.message)}finally{b.disabled=false}}
@@ -239,23 +325,8 @@ function add(){
  await load();go(view.startsWith('g')?view:'all')
  })
 }
-function browse(){
- const section=(key,label)=>{
- const all=[...new Set(db.items.map(x=>x[key]).filter(Boolean))].sort()
- return '<h3>'+label+'</h3><div class="row">'+all.map(v=>{
- const list=db.items.filter(x=>x[key]===v)
- const entry=(name,series='')=>'<button type="button" data-act="slice" class="soft" data-id="'+key+'" data-value="'+esc(v)+'" data-series="'+esc(series)+'">'+esc(name)+'</button>'
- if(key==='source'){
- const subs=[...new Set(list.map(x=>x.series).filter(y=>y&&y!==v))]
- return '<div class="row wide">'+entry(v+' · '+list.length)+subs.map(y=>entry(y,y)).join('')+'</div>'
- }
- return entry(v+' · '+list.length)
- }).join('')+'</div>'
- }
- modal('来源与专栏',section('platform','按平台浏览')+section('source','按来源或专栏浏览'))
-}
 function manage(){
- modal('管理订阅',db.feeds.map(f=>`<div class="feed"><div class="space"><b>${esc(f.source)} · ${esc(f.series)}</b><div class="meta">${esc(f.updated||'待刷新')} ${esc(f.kind)}</div><div class="error">${esc(f.error)}</div></div>${btn('unsubscribe','minus','取消订阅',f.id,'outline')}</div>`).join('')+'<small>取消订阅后会保留已收录的资料。</small>'+btn('newfeed','plus','新增订阅','','soft'))
+ modal('管理订阅','<div class="row">'+btn('refresh','refresh-cw','刷新订阅','','outline')+'<span class="space"></span>'+btn('newfeed','plus','新增订阅','','primary')+'</div>'+db.feeds.map(f=>`<div class="feed"><div class="space"><b>${esc(f.source)} · ${esc(f.series)}</b><div class="meta">${esc(f.updated||'待刷新')} ${esc(f.kind)}</div><div class="error">${esc(f.error)}</div></div>${btn('unsubscribe','minus','取消订阅',f.id,'outline')}</div>`).join(''))
 }
 function addFeed(){
  modal('新增 RSS 或 Atom 订阅',field('订阅地址','url','',true)+field('来源机构','source','',true)+field('专栏','series','',true)+kindField,'订阅',async d=>{await api('feed',d);await load();go('all',{mode:'最新收录'})})
@@ -269,18 +340,15 @@ function editGroup(id,rename=false){
 }
 const terms=s=>String(s??'').split(/(\b[a-zA-Z]+(?:['’-][a-zA-Z]+)*\b)/g).map((t,i)=>i%2?'<button type="button" class="term" data-act="word">'+esc(t)+'</button>':esc(t)).join('')
 const meta=x=>[x.kind,x.source,x.platform,x.series,x.date,...(x.tags||[])].filter((v,i,a)=>v&&a.indexOf(v)===i).join('  ·  ')
-const draft=()=> 'note:'+current
-function noteBox(){return `<details class="foldNote"><summary>随手记</summary><div class="panel notearea"><div class="row"><span class="glyph purple">${icon('gem')}</span><h3>写入 Obsidian</h3><div class="space"></div><select id="kind"><option>学习记录</option><option>灵感</option></select></div>
-<textarea id="note" placeholder="有什么收获，或者想试试的新想法？">${esc(localStorage.getItem(draft())||'')}</textarea><small>阅读记录 / 学习记录 / AI英语</small><div class="row">${btn('note','save','保存','','primary')}${btn('note','external-link','保存并打开','open','outline')}</div></div></details>`}
 function printButton(x,cls='outline'){
- return !x.arxiv&&(playable(x)||['博客','资讯'].includes(x.kind))?btn('handout','printer','打印讲义',x.id,cls):''
+ return !x.arxiv&&(playable(x)||['博客','资讯'].includes(x.kind))?btn('handout','printer','打印文稿',x.id,cls):''
 }
 function handoutDialog(x){
  const media=playable(x),d=document.createElement('dialog')
  const needsFile=()=>media?!x.subtitle&&!x.local&&x.kind==='视频':!x.sourcefile
  $('#player')?.pause()
- d.setAttribute('aria-label','打印讲义')
- d.innerHTML='<div class="row"><h2 style="flex:1">打印讲义</h2><button aria-label="关闭">×</button></div><p></p>'+
+ d.setAttribute('aria-label','打印文稿')
+ d.innerHTML='<div class="row"><h2 style="flex:1">打印文稿</h2><button aria-label="关闭">×</button></div><p></p>'+
  '<p class="muted">A4 · '+(media?'按句排版，保留时间戳':'保留正文段落和小标题，不含网页图片')+'</p>'+
  '<label><input type="checkbox" checked name="notes"> 右侧留笔记栏</label>'+
  (x.zh?'　<label><input type="checkbox" name="zh"> 附上中文字幕</label>':'')+
@@ -293,7 +361,7 @@ function handoutDialog(x){
   file=null;folder.style.display='none'
   make.textContent=needsFile()?'下载并预览 PDF':'生成并预览 PDF'
   make.disabled=media&&!x.subtitle&&!needsFile()
-  status.textContent=make.disabled?'缺少英文字幕，暂时无法制作讲义。':needsFile()?(media?'将下载这个视频。有英文字幕才能生成讲义。':'将先下载这篇文章的正文。'):'预览后按 Ctrl + P 打印。PDF 会自动保存到「05_打印讲义」。'
+  status.textContent=make.disabled?'缺少英文字幕，暂时无法生成文稿。':needsFile()?(media?'将下载这个视频。有英文字幕才能生成文稿。':'将先下载这篇文章的正文。'):'生成的 PDF 会自动保存，预览时按 Ctrl + P 打印。'
  }
  d.onchange=reset
  close.onclick=()=>d.close()
@@ -314,14 +382,17 @@ function handoutDialog(x){
     }while(running(id))
     if(db.tasks[id]?.error)throw Error(db.tasks[id].error)
     x=byId(id)
-    if(current===id&&$('#download')){$('#download').innerHTML=downloadBtn(x);icons()}
+    if(current===id){
+     if(playable(x)&&x.local&&!$('#player'))await detail(x,false)
+     else refreshDetailResources(x)
+    }
    }
    status.textContent='正在排版…'
    if(!file)file=await api('handout',{id,notes:notes.checked,bilingual:!!zh?.checked})
    if(!d.open)return
    folder.style.display=''
    make.textContent='再次打开 PDF'
-   status.textContent='已保存到 '+file.folder+'。在 PDF 预览中按 Ctrl + P 打印。'
+   status.textContent='文稿已保存。在 PDF 预览中按 Ctrl + P 打印。'
    await api('previewHandout',{name:file.name})
   }catch(e){status.textContent=file?'已保存，请打开文件夹查看。':e.message}
   finally{make.disabled=notes.disabled=false;if(zh)zh.disabled=false}
@@ -331,10 +402,32 @@ function handoutDialog(x){
  d.showModal()
 }
 function downloadBtn(x){
- if(x.local)return btn('file','folder-open','定位文件',x.id,'outline')
- if(x.arxiv||['博客','资讯'].includes(x.kind))return sources(x)
- if(!['视频','播客'].includes(x.kind))return ''
+ if(playable(x)&&x.local)return ''
+ if(x.arxiv||['博客','资讯'].includes(x.kind)){
+  if(!x.sourcefile)return sources(x)
+  return x.arxiv?btn('pdf','file-text','打开本地 PDF',x.id,'primary'):btn('readLocal','book-open','离线阅读',x.id,'primary')
+ }
+ if(!playable(x))return ''
  return btn('listenNow','download',running(x.id)?'下载中…':db.tasks[x.id]?.error?'重试并播放':'下载并播放',x.id,'soft')+'<span class="error">'+esc(db.tasks[x.id]?.error)+'</span>'
+}
+function detailResources(x,locate=true){
+ return detailMore((x.url?btn('open','external-link','打开原文',x.id):'')+printButton(x,'')+
+  (locate&&(x.ready||x.local||x.sourcefile)?btn('file','folder-open','定位文件',x.id):'')+
+  (x.arxiv?btn('zotero','library','转入 Zotero',x.id):''))
+}
+function detailQuiz(x){
+ return x.subtitle||x.sourcefile?btn('quiz','list-checks',playable(x)?'听力理解':'阅读理解',x.id,'soft'):''
+}
+function refreshDetailResources(x){
+ const resources=$('#detailResources'),quiz=$('#detailQuiz'),download=$('#download'),status=$('#offlineStatus')
+ if(resources){
+  const actions=detailResources(x)
+  if(resources.dataset.actions!==actions){resources.dataset.actions=actions;resources.innerHTML=actions}
+ }
+ if(download)download.innerHTML=downloadBtn(x)
+ if(status)status.innerHTML=localBadge(x)
+ if(quiz&&!quiz.firstElementChild)quiz.innerHTML=detailQuiz(x)
+ icons()
 }
 function asrBar(x){
  if(!x.local||!playable(x)||x.subtitle&&!x.auto_sub)return ''
@@ -342,34 +435,35 @@ function asrBar(x){
  if(task?.running)return '<small>正在本机识别英文，完成后将自动载入字幕…</small>'
  if(x.auto_sub&&!x.excerpt_minutes)return '<small>本机自动字幕 · 可能有识别误差</small>'
  const long=x.duration>300
- return '<div class="row controls"><small>'+(x.excerpt_minutes?'自动字幕 · 前 5 分钟':'无英文字幕')+'</small>'+
+ return '<div class="row"><small>'+(x.excerpt_minutes?'自动字幕 · 前 5 分钟':'无英文字幕')+'</small>'+
  (!x.subtitle?btn('asr','captions',long?'识别前 5 分钟':'本机生成英文字幕',x.id,'soft'):'')+
- (long?btn('asrFull','file-audio','识别全片',x.id,'outline'):'')+'<small class="error">'+esc(task?.error)+'</small></div>'
+ (long?btn('asrFull','file-audio','识别全片',x.id,'outline'):'')+(task?.error?'<small class="error">'+esc(task.error)+'</small>':'')+'</div>'
 }
 async function detail(x,play,from=null){
  resetLesson()
  scroll=window.scrollY;current=x.id;active=loop=-1;lines=[]
  const media=x.kind==='视频'?'video':'audio'
  const video=x.local?`<${media} id="player" controls controlslist="nofullscreen" preload="metadata" aria-keyshortcuts="Space ArrowLeft ArrowRight" title="空格 暂停或继续 · ← 回退 5 秒 · → 快进 5 秒" src="/media/${x.id}"></${media}>`:''
- const transcript=x.subtitle?`<div class="panel">${bar('<h2>英文字幕</h2>','<small>点时间跳转 · 点词查询</small>')}<div class="transcript" id="cues"></div></div>`:''
- content.innerHTML=bar(btn('back','arrow-left','返回'),'<div class="row">'+(x.subtitle||x.sourcefile?btn('quiz','list-checks',playable(x)?'听力理解':'阅读理解',x.id,'soft'):'')+star(x)+btn('edit','folder-plus','编辑与合集',x.id,'outline')+btn('done','check',x.done?'已完成':'标为完成',x.id,'soft')+'</div>')+
- `<div class="study ${transcript?'':'solo'}"><div><div class="meta" id="meta">${esc(meta(x))}</div><h1 id="title">${esc(x.title)}</h1><div id="offlineStatus" class="row">${localBadge(x)}${x.ready?btn("file","folder-open","定位文件",x.id,"link"):""}</div>${stage(x,video)}
- <div id="asrStatus">${asrBar(x)}</div>${x.subtitle?studyBar():''}
+ const transcript=video&&x.subtitle?`<div class="panel">${bar('<h2>英文字幕</h2>','<small>点时间跳转 · 点词查询</small>')}<div class="transcript" id="cues"></div></div>`:''
+ content.innerHTML=detailToolbar(btn('back','arrow-left','返回'),'<div id="detailQuiz">'+detailQuiz(x)+'</div>'+sourcePracticeButton(x.id,playable(x)?'本集':'本篇')+star(x),'<div id="detailResources">'+detailResources(x)+'</div>')+
+ `<div class="study ${transcript?'':'solo'}"><div><div class="meta" id="meta">${esc(meta(x))}</div><h1 id="title">${esc(x.title)}</h1><div id="offlineStatus" class="row">${localBadge(x)}</div>${video?stage(x,video):''}
+ <div class="row" id="download">${downloadBtn(x)}</div>
+ <div class="row controls mediaActions"><div id="asrStatus">${asrBar(x)}</div>${!x.subtitle&&(x.summary||x.intro)?btn('explain','sparkles','AI 讲解','','soft'):''}</div>
+ ${transcript?studyBar():''}
  ${playable(x)&&x.local&&x.kind==='视频'?'<div id="coach">'+nextPick(x)+'</div>':''}
- <div class="row controls">${!x.subtitle&&(x.summary||x.intro)?btn('explain','sparkles','AI 讲解','','soft'):''}${x.url?btn('open','external-link','打开原文',x.id,'outline'):''}${printButton(x)}<span class="row" id="download">${downloadBtn(x)}</span>${x.arxiv?btn('zotero','library','转入 Zotero',x.id,'primary'):''}</div>
  ${x.reason||x.intro?`<div class="panel"><h2>学习导读</h2><p class="prose">${esc(x.reason)}</p><p class="prose">${terms(x.intro||'')}</p>${(x.words||[]).map(w=>'<p>'+terms(w.word)+'　'+esc(w.meaning_zh)+'</p>').join('')}</div>`:''}
  ${x.summary?'<div class="panel"><h2>内容摘要</h2><p class="prose">'+terms(x.summary)+'</p></div>':''}</div>
- <div>${transcript}${noteBox()}</div></div>`
+ ${transcript?'<div>'+transcript+'</div>':''}</div>`
+ $('#detailResources').dataset.actions=detailResources(x)
  window.scrollTo(0,0);icons()
  shibeiStudyText($('#title'),{id:x.id,locator:{unit:'title'}})
+ refreshSourcePractice()
  for(const row of content.querySelectorAll('.prose'))shibeiStudyText(row,{id:x.id})
- $('#note').oninput=e=>localStorage.setItem(draft(),e.target.value)
- $('#kind').value=localStorage.getItem('kind:'+current)||'学习记录'
- $('#kind').onchange=e=>localStorage.setItem('kind:'+current,e.target.value)
  const p=$('#player');if(!p)return
  p.onseeked=()=>{if(current===x.id&&lines.length)follow(p)}
  p.onloadedmetadata=()=>{if(from!==null)p.currentTime=from;else if(x.position&&!x.done&&x.position<p.duration-1)p.currentTime=x.position}
- p.onpause=()=>persist(p);p.onended=()=>{if(drill<0&&!byId(current)?.done)changeDone(byId(current)).catch(e=>toast(e.message))}
+ p.onpause=()=>persist(p)
+ p.onended=()=>{if(current===x.id&&drill<0&&!byId(current)?.done)markComplete(x.id).catch(e=>toast(e.message))}
  p.ontimeupdate=()=>{if(current===x.id){follow(p);if(!p.paused&&Date.now()-tick>4000)persist(p)}}
  p.onerror=()=>toast('浏览器无法解码该文件，可定位文件后用本地播放器打开')
  if(x.pace&&$('#speed')){
@@ -387,6 +481,7 @@ async function detail(x,play,from=null){
  $('#cues').textContent='正在按完整句子整理字幕，首次对齐可能需要几十秒…'
  const cues=await api('sentences/'+x.id);if(current!==x.id)return
  lines=cues;$('#cues').innerHTML=cues.map(([s,e,t],i)=>`<div class="cue" id="c${i}" data-act="sentence" data-id="${i}"><span class="cueTools">${btn('seek','',fmt(s),i)}${btn('grammar','','语法',i,'','AI 语法分析 · '+fmt(s))}</span><div>${terms(t)}</div></div>`).join('')
+ markCollected($('#cues'))
  if(!cues.length)$('#cues').textContent='未识别到有效字幕，请检查字幕文件。'
  readTimer=setInterval(()=>{if(!p.paused&&(drill>=0||single>=0||loop>=0))cutoff(p)},15)
  captionMode='en';updateModes()
@@ -401,6 +496,7 @@ function follow(p){
  $('.cue.current')?.classList.remove('current');active=i
  $('#translation').textContent=dual&&i>=0?chinese[i]||'':'';$('#caption').innerHTML=i<0?'':terms(lines[i][2])
  $('#caption').classList.toggle('longLine',i>=0&&lines[i][2].length>145)
+ markCollected($('#caption'))
  if(i<0)return
  const c=$('#c'+i),list=$('#cues');c.classList.add('current')
  list.scrollTop=c.offsetTop-list.offsetTop-list.clientHeight*.3
@@ -410,10 +506,12 @@ function persist(p){
  tick=Date.now();x.position=p.currentTime;x.touched=tick/1000
  api('progress',{id:x.id,position:x.position}).catch(e=>toast(e.message))
 }
-async function changeDone(x){
- x.done=1-x.done;await api('progress',{id:x.id,done:x.done})
- if(playable(x)){await load();repaintCoach();if(x.done&&current===x.id)$('#coach')?.scrollIntoView({block:'nearest',behavior:'smooth'})}
- if(current===x.id){$('[data-act=done]').innerHTML=icon('check')+(x.done?'已完成':'标为完成')}
+async function markComplete(id){
+ await api('progress',{id,done:1})
+ await load()
+ if(current!==id)return
+ repaintCoach()
+ $('#coach')?.scrollIntoView({block:'nearest',behavior:'smooth'})
 }
 function word(el){
  $('#player')?.pause()
@@ -435,6 +533,14 @@ async function act(el){
  break
  case 'go':if(dialog.contains(el))dialog.close();go(id);break
  case 'settings':settings();break
+ case 'pressSettings':await pressSettings();break
+ case 'resourcesSettings':
+  modal('资料管理','<div class="settingsLinks">'+btn('add','plus','添加资料')+btn('collections','folders','我的合集')+'</div>')
+  break
+ case 'llmSettings':await window.openLLMSettings();break
+ case 'reviewSettings':await openReviewSettings();break
+ case 'patterns':closeDrawer();PatternShelf.open();break
+ case 'practiceWords':p?.pause();await window.practiceSourceWords(id);break
  case 'mini':desktopAction('mini');break
  case 'asr':case 'asrFull':
  el.disabled=true
@@ -459,22 +565,12 @@ async function act(el){
  if(current!==id)break
  const selected=byId(id)
  if(selected.local){playWhenReady='';await detail(selected,true)}
- else{$('#download').innerHTML=downloadBtn(selected);icons();toast(db.tasks[id]?.error||'正在下载这条内容，完成后自动播放')}
+ else{refreshDetailResources(selected);toast(db.tasks[id]?.error||'正在下载这条内容，完成后自动播放')}
  break}
  case 'handout':handoutDialog(x);break
  case 'readLocal':await readArticle(x);break
- case 'storyDone':{
- const done=1-x.done
- await api('progress',{id,done});x.done=done
- if(byId(id))byId(id).done=done
- const label=done?'已完成':'标为完成'
- el.innerHTML=icon('check')+label;el.title=label;el.setAttribute('aria-label',label)
- const next=el.closest('.newsReader')?.querySelector('[data-news=finish]')
- if(next&&!next.textContent.includes('返回本版'))next.innerHTML=icon('arrow-right')+(done?'下一篇':'读完，下一篇')
- icons();break}
-
  case 'pdf':await api('open',{id,pdf:true});break
- case 'archive':await api(a,{id});await load();if(current){$('#download').innerHTML=downloadBtn(byId(current));icons()}else render();toast('已在后台准备离线资料');break
+ case 'archive':await api(a,{id});await load();if(current)refreshDetailResources(byId(current));else render();toast('已在后台准备离线资料');break
  case 'expand':if(document.fullscreenElement)await document.exitFullscreen();else await $('#stage').requestFullscreen();break
  case 'dual':await setCaptions(dual?'en':'both');break
  case 'english':await setCaptions('en');break
@@ -485,7 +581,16 @@ async function act(el){
  case 'close':dialog.close();break
  case 'play':case 'detail':if(x.sourcefile&&!x.arxiv)await readArticle(x);else await detail(x,a==='play');break
  case 'back':leave();render();window.scrollTo(0,scroll);break
- case 'star':await api('progress',{id,star:1-x.star});x.star=1-x.star;el.outerHTML=star(x);if(!current&&view==='star')render();icons();break
+ case 'star':{
+ const value=1-x.star
+ await api('progress',{id,star:value})
+ x.star=value
+ if(byId(id))byId(id).star=value
+ for(const button of document.querySelectorAll('[data-act=star]')){
+  if(button.dataset.id===id)button.outerHTML=star(x)
+ }
+ if(!current&&view==='star')render()
+ icons();break}
  case 'profile':explainPick();break
  case 'feedback':{
  await api('signal',{id:current,kind:id});await load();repaintCoach()
@@ -498,11 +603,8 @@ async function act(el){
  toast('已开始准备下一条，下载完成后可播放')}finally{el.disabled=false}
  break}
  case 'switch':leave();await detail(x,true);break
- case 'done':await changeDone(x);break
  case 'add':add();break
  case 'paperAdd':dialog.close();go('papers');pickPaper();break
- case 'browse':browse();break
- case 'slice':dialog.close();go('all',{[id]:el.dataset.value,series:el.dataset.series});break
  case 'edit':edit(x);break
  case 'group':case 'rename':editGroup(id,a==='rename');break
  case 'remove':modal('删除「'+group(id).name+'」','只会解除资料与该合集的关联，文件和进度都会保留。','删除合集',async()=>{await api('removeGroup',{id:+id});await load();go('all')});break
@@ -511,12 +613,6 @@ async function act(el){
  case 'unsubscribe':await api('unsubscribe',{id:+id});await load();manage();break
  case 'open':case 'file':await api('open',{id,file:a==='file'});break
  case 'zotero':await api(a,{id});toast('已发送给 Zotero，请在导入窗口确认');break
- case 'note':{
- const n=$('#note');const body=n.value,key=draft()
- el.disabled=true
- try{await api(a,{id:current,text:body,kind:$('#kind').value,open:!!id})
- if(n.value===body){n.value='';localStorage.removeItem(key)}toast('已写入 Obsidian · 阅读记录')}finally{el.disabled=false}
- break}
  case 'origin':await detail(x,true,Math.max(0,Number(el.closest('.recall').dataset.start)));break
  case 'seek':await advance(p,+id);break
  case 'sentence':sentenceMenu(p,+id,el);break
@@ -529,8 +625,6 @@ async function act(el){
  case 'endShadow':stopLoop();stopVoice();if(recordURL)URL.revokeObjectURL(recordURL);recordURL='';drill=-1;$('#shadow').innerHTML='';$('[data-act=loop]').disabled=false;break
  case 'explain':askAI(x,p);break
  case 'ask':await explain(el);break
- case 'saveAnswer':{const text=$('#answer').dataset.note;dialog.close();appendNote(text);break}
- case 'quote':{const i=focusIndex(p);if(!lines[i])return;p.pause();appendNote('> '+fmt(lines[i][0])+' '+lines[i][2]+(chinese[i]?'\n> '+chinese[i]:''));break}
  case 'replay':if(x.kind==='视频')api('signal',{id:current,kind:'replay'}).catch(()=>{});if(drill>=0){await advance(p,drill);break}p.currentTime=active<0?Math.max(0,p.currentTime-5):lines[active][0]+.01;await startMedia(p);break
  case 'loop':single=-1;if(loop<0&&active<0)return toast('请先播放到一条字幕');loop=loop<0?active:-1;el.classList.toggle('soft',loop>=0);break
  case 'translate':{
@@ -541,7 +635,7 @@ async function act(el){
  case 'word':await word(el);break
  case 'refresh':case 'update':case 'download':{
  if(a==='refresh')dialog.close();await api(a,{id});await load();toast('已在后台处理')
- if(current&&$('#download')){$('#download').innerHTML=downloadBtn(byId(current));icons()}else if(!current&&view!=='daily')render()
+ if(current&&$('#download'))refreshDetailResources(byId(current));else if(!current&&view!=='daily')render()
  break}
  }
 }
@@ -564,7 +658,7 @@ document.addEventListener('click',e=>{
 function playbackKey(e){
  if(![' ','ArrowLeft','ArrowRight'].includes(e.key)||e.defaultPrevented||e.isComposing||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return
  const p=$('#player')
- if(!p||e.target.isContentEditable||e.target.closest('input,textarea,select,#recording')||recorder?.state==='recording')return
+ if(!p||e.target.isContentEditable||e.target.closest('input,textarea,select,#recording,.detailMore')||recorder?.state==='recording')return
  if(document.querySelector('dialog[open],.scPopup')){
   // The native player can still hold focus beneath a non-modal word card.
   if(e.target===p)e.preventDefault()
@@ -589,7 +683,7 @@ document.addEventListener('keydown',e=>{
  if(e.key==='Enter'&&e.target.matches('article'))e.target.click()
  if(e.key==='Escape'&&!e.defaultPrevented&&current)$('[data-act=back]').click()
 })
-search.oninput=()=>{if(view==='papers'){paperShelf();return}leave();filters={};view='all';render()}
+search.oninput=()=>{if(view==='saved'&&!current){window.refreshSaved?.(true);return}if(view==='papers'){paperShelf();return}leave();filters={};view='all';render()}
 document.addEventListener('change',e=>{if(e.target.dataset.filter){filters[e.target.dataset.filter]=e.target.value;listing();icons()}})
 for(const event of ['pagehide','shibei:hide'])window.addEventListener(event,()=>{stopVoice();if($('#player'))persist($('#player'))})
 async function poll(){
@@ -610,10 +704,9 @@ async function poll(){
   }else if($('#asrStatus'))$('#asrStatus').innerHTML=asrBar(x)
  }
  if(done.includes('listen')||done.includes('buffer'))repaintCoach()
- if($('#offlineStatus'))$('#offlineStatus').innerHTML=localBadge(x)
  if(done.includes(current)&&x.local&&!$('#player')){const play=playWhenReady===current;playWhenReady='';await detail(x,play)}
- else if($('#download')){$('#download').innerHTML=downloadBtn(x);icons()}
- }else if(view!=='review'&&view!=='papers'&&!document.querySelector('dialog[open],.scPopup')&&view!=='daily')render()
+ else if($('#download'))refreshDetailResources(x)
+ }else if(view!=='review'&&view!=='saved'&&view!=='papers'&&!document.querySelector('dialog[open],.scPopup')&&view!=='daily')render()
 }
 setInterval(()=>poll().catch(e=>toast(e.message)),2200)
 window.addEventListener('focus',async()=>{if(db&&!dialog.open&&!current&&view==='today'&&!Object.keys(db.tasks).some(running)){await refreshVisible()}})

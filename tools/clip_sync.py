@@ -86,11 +86,23 @@ def senses_for(item):
         return item["senses"]
     if not item.get("meaning"):
         return []
-    context = {k: item[k] for k in ("text", "example", "video", "media_id", "start", "page", "locator")
+    context = {k: item[k] for k in ("text", "example", "video", "media_id", "start", "page", "locator", "raw")
                if k in item and item[k] is not None}
     if type(item.get("occurrence")) is int and item["occurrence"] > 1:
         context["occurrence"] = item["occurrence"]
     return [{"meaning": item["meaning"], "contexts": [context] if context else []}]
+
+
+def context_key(row):
+    """A renamed title or a changed display locator is still the same encounter."""
+    return (row.get("media_id") or row.get("video"), row.get("page") or 0, row.get("start") or 0,
+            " ".join((row.get("text") or row.get("example") or "").split()), row.get("occurrence") or 1)
+
+
+def same_context(a, b):
+    # Legacy rows had no raw token. Preserve their identity on first enrichment.
+    return (context_key(a) == context_key(b)
+            and (not a.get("raw") or not b.get("raw") or a["raw"].casefold() == b["raw"].casefold()))
 
 
 _POS = re.compile(r"^(?:[a-z]{1,9}\.)+", re.I)
@@ -128,8 +140,11 @@ def combine_word(prior, item):
             if ipa and (newer or not merged.get("ipa")):
                 merged["ipa"] = ipa
             for context in sense.get("contexts", []):
-                if context not in merged["contexts"]:
-                    merged["contexts"].append(context)
+                match = next((c for c in merged["contexts"] if same_context(c, context)), None)
+                if match is None:
+                    merged["contexts"].append(dict(context))
+                elif context.get("raw") and not match.get("raw"):
+                    match["raw"] = context["raw"]
     senses = [s for variants in by_meaning.values() for s in variants]
     result = {**prior, **item} if newer else {**item, **prior}
     if not (result.get("ipa") or "").strip():

@@ -13,6 +13,13 @@ import reader
 
 lock = threading.Lock()
 LESS = 'daily-less-v1'
+DAILY_SIZE = 'daily-story-count'
+STORY_COUNTS = (3, 6, 9)
+
+
+def daily_size(c):
+    count = featured.read(c, DAILY_SIZE, 6)
+    return count if type(count) is int and count in STORY_COUNTS else 6
 
 
 def setup(c):
@@ -115,11 +122,14 @@ def publish(today=None, after=0):
                 return edition(c,stamp,target,stamp)
             if after and not saved(c,stamp,after):
                 raise ValueError('请从已保存的版面继续翻页。')
+            if target != 1:
+                return dict(exhausted=True, limited=True, day=stamp, today=stamp, number=after, stories=[])
+            size = daily_size(c)
             history=previous(c,(today-dt.timedelta(days=13)).isoformat())
             candidates=pool(c,today,history)
             less=featured.read(c,LESS,[])
         # No write lock while the editor is working. A scheduled refresh can race a click.
-        results=news_editor.edit(today,candidates,history,less) if candidates else []
+        results=news_editor.edit(today,candidates,history,less,size=size) if candidates else []
         indexed={x['id']:x for x in candidates}
         stories=[]
         for result in results:
@@ -127,7 +137,7 @@ def publish(today=None, after=0):
             if row:
                 stories.append(dict(result,source=row['source'],original=row['title'],
                                     url=row['url'],date=row['date']))
-            if len(stories)==6:
+            if len(stories)==size:
                 break
         with lib.db() as c:
             c.execute('BEGIN IMMEDIATE')
@@ -180,6 +190,13 @@ def dispatch(data):
     check_issue(day,number)
     with lib.db() as c:
         setup(c)
+        if op == 'preferences':
+            if 'count' in data:
+                count = data['count']
+                if type(count) is not int or count not in STORY_COUNTS:
+                    raise ValueError('每天文章数量请选择 3、6 或 9 条。')
+                featured.save(c, DAILY_SIZE, count)
+            return dict(count=daily_size(c), counts=STORY_COUNTS)
         if op=='get':
             return edition(c,day,number,stamp)
         if op=='archive':

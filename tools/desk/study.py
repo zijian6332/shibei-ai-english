@@ -3,6 +3,7 @@ import hashlib,json,os,re,threading,time
 from pathlib import Path
 import requests
 import library as lib
+import llm_config
 
 locks=[threading.Lock() for _ in range(13)]
 def lookup(cache_key):
@@ -13,9 +14,9 @@ def lookup(cache_key):
             return json.loads(row[0])
 
 def ask(system,data,json_mode=True,cache_only=False,*,previous_sense=None):
-    cfg=json.loads((lib.ROOT/'config/daily.json').read_text(encoding='utf-8-sig'))['ai']
-    key=os.environ.get(cfg["key_env"])
-    payload={"model":cfg["model"],"thinking":{"type":"disabled"},"temperature":.1,"max_tokens":1800,
+    cfg,key=llm_config.current(lib.ROOT)
+    scope=llm_config.cache_scope(lib.ROOT,cfg)
+    payload={"model":cfg["model"],**llm_config.thinking(cfg),"temperature":.1,"max_tokens":1800,
              "messages":[{"role":"system","content":system},{"role":"user","content":lib.dump(data)}]}
     if json_mode=='grammar' and system.startswith(GRAMMAR_GUIDE):
         # Longer selections need room for the clauses. Leave all old cache keys intact.
@@ -27,17 +28,20 @@ def ask(system,data,json_mode=True,cache_only=False,*,previous_sense=None):
         # dictionary lemma and the need for a pronunciation can change later.
         base={k:v for k,v in data.items() if k!='lemma'}
         identity=[cfg['model'],_CONTEXT_GUIDE,_REQUEST_IPA,base]
+        if scope:
+            identity.extend(scope)
         cache_key=hashlib.sha256(lib.dump(identity).encode()).hexdigest()
     else:
-        cache_key=hashlib.sha256(lib.dump(payload).encode()).hexdigest()
+        identity=[scope[0],payload] if scope else payload
+        cache_key=hashlib.sha256(lib.dump(identity).encode()).hexdigest()
     with locks[int(cache_key[:4],16)%len(locks)]:
         known=lookup(cache_key)
         if known is not None:
             if json_mode!='context' or cache_only or _context_complete(known,data):
                 return {"result":known,"cached":True}
         if cache_only:return {"result":None,"cached":False}
-        if not cfg["enabled"] or not key:raise ValueError("当前未启用 AI 服务")
-        r=requests.post(cfg["endpoint"],json=payload,headers={"Authorization":"Bearer "+key},timeout=(12,55))
+        if not llm_config.available(cfg,key):raise ValueError("当前未启用 AI 服务")
+        r=requests.post(cfg["endpoint"],json=payload,headers=llm_config.headers(key),timeout=(12,90 if cfg.get("thinking") else 55))
         r.raise_for_status()
         choice=r.json()['choices'][0]
         result=choice['message']['content'].strip()

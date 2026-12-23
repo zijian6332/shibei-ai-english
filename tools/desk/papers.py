@@ -135,7 +135,12 @@ def body(data):
     return '\n'.join(block['text'] for block in data['blocks'])
 
 
-def page(item,n,mode='auto'):
+def remember_page(key,n):
+    with lib.db() as c:
+        c.execute('UPDATE papers SET page=?,touched=? WHERE id=?',(n,time.time(),key))
+
+
+def page(item,n,mode='auto',remember=True):
     key=item['id']
     path=source(item)
     with lock:
@@ -159,8 +164,8 @@ def page(item,n,mode='auto'):
                                   (key,n,zlib.compress(lib.dump(data).encode())))
                 except ValueError as e:
                     data['notice']=str(e)
-        with lib.db() as c:
-            c.execute('UPDATE papers SET page=?,touched=? WHERE id=?',(n,time.time(),key))
+        if remember:
+            remember_page(key,n)
     return data
 
 
@@ -184,7 +189,9 @@ def ask(item,n,data):
                 texts[row[0]-1]=body(json.loads(zlib.decompress(row[1])))
     q=str(data.get('question','')).strip()
     selected=str(data.get('selection','')).strip()
-    reply=paper_qa.answer(item['title'],texts,n,q,selected,history[-2:],context=str(data.get('context',''))[:1800],sections=sections)
+    reply=paper_qa.answer(item['title'],texts,n,q,selected,history[-2:],
+                          context=str(data.get('context',''))[:1800],sections=sections,
+                          formula=data.get('formula') is True)
     turn=dict(question=q,selection=selected,page=n,**reply)
     with lock, lib.db() as c:
         latest=c.execute('SELECT history FROM papers WHERE id=?',(key,)).fetchone()
@@ -194,10 +201,15 @@ def ask(item,n,data):
     return turn
 
 
-def image(key,n):
+def image(key,n,formula=None):
     item=get(key)
     with lock:
-        return extract.render(source(item),number(item,n))
+        return extract.render(source(item),number(item,n),formula)
+
+
+@lru_cache(maxsize=20)
+def _sizes(path,key):
+    return extract.page_sizes(path)
 
 
 @lru_cache(maxsize=20)
@@ -234,10 +246,15 @@ def dispatch(data):
             return dict(items=_outline(source(item),key))
     if op=='info':
         item['history']=json.loads(item['history'])
+        with lock:
+            item['sizes']=_sizes(source(item),key)
         return item
     n=number(item,data.get('page'))
     if op=='page':
-        return page(item,n,data.get('mode','auto'))
+        return page(item,n,data.get('mode','auto'),remember=not data.get('preview'))
+    if op=='position':
+        remember_page(key,n)
+        return dict(ok=True)
     if op=='ask':
         return ask(item,n,data)
     if op in ('grammar','bilingual','explain'):

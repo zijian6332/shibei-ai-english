@@ -83,6 +83,8 @@ class Edition(unittest.TestCase):
             for s in data['stories']:
                 self.assertEqual(set(s),{'n','date','source','title','summary'})
                 self.assertLessEqual(len(s['summary']),280)
+            self.assertEqual(len(ed.edit(DAY,rows,history,[],size=3)),3)
+            self.assertEqual(len(ed.edit(DAY,rows,history,[],size=9)),9)
 
     def test_do_not_turn_a_goal_into_a_result(self):
         item = article(0,summary='A trial brings the team closer to building a better robot.')

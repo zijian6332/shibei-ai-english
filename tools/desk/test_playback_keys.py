@@ -55,13 +55,19 @@ with sync_playwright() as w:
     print('PASS button focus, space repeat, fullscreen')
     v.evaluate('v=>v.currentTime=30')
     check(30)
-    p.locator('.foldNote summary').click()
-    for selector in ['#note','#speed','#search']:
+    assert not p.locator('.foldNote,#note,[data-act=quote],[data-act=note]').count()
+    for selector in ['#speed','#search']:
         p.locator(selector).focus()
         for k in (['ArrowLeft','ArrowRight'] if selector=='#search' else ['ArrowLeft','ArrowRight','Space']):
             key(k);check(30)
-        if selector=='#note':assert p.input_value(selector)==' '
         if selector=='#speed':p.locator(selector).blur()
+    p.locator('[data-act=explain]').click()
+    question=p.locator('dialog textarea[name=question]')
+    question.fill('')
+    for k in ['ArrowLeft','ArrowRight','Space']:
+        key(k);check(30)
+    assert question.input_value()==' '
+    key('Escape')
     p.locator('.cue .term').first.click()
     p.locator('.wordCard [data-a=save]').wait_for()
     assert not p.locator('.wordCard [data-a=edit],.wordCard textarea').count()
@@ -79,5 +85,5 @@ with sync_playwright() as w:
     key('Space')
     assert p.input_value('#search')==' ' and not v.count()
     assert not errors,errors
-    print('PASS notes, search, speed, dictionary, start/end limits, no page errors')
+    print('PASS explanation input, search, speed, dictionary, start/end limits, no page errors')
     b.close()

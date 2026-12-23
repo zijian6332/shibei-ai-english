@@ -1,10 +1,76 @@
 'use strict'
 ;(()=>{
-const memory=(op,data={})=>api('memory',{op,...data})
-const grammar=(op,data={})=>api('grammarReview',{op,...data})
+const memory=(op,data={})=>api('memory',{op,...data,scope:'personal'})
+const grammar=(op,data={})=>api('grammarReview',{op,...data,scope:'personal'})
 const channel=typeof BroadcastChannel==='function'?new BroadcastChannel('shibei-cards-v3'):null
 const act=(cmd,label,cls='',image='',tip='')=>`<button type="button" data-r="${cmd}" class="${cls}" title="${esc(tip||label)}" aria-label="${esc(tip||label)}">${icon(image)}${esc(label)}</button>`
-const select=(k,label,rows,current)=>`<select data-setting="${k}" aria-label="${label}">${rows.map(([key,v])=>`<option value="${esc(key)}" ${key===current?'selected':''}>${esc(v)}</option>`).join('')}</select>`
+function wordHead(c){
+ const ipa=c.ipa||''
+ return '<div class="rvWord" lang="en">'+esc(c.word)+'</div><div class="rvIPA">'+esc(ipa)+'</div>'
+}
+function cueLine(cue){
+ if(!cue)return ''
+ let occurrence=cue.occurrence
+ const marked=cue.text.split(/([a-zA-Z]+(?:['’-][a-zA-Z]+)*)/g).map((t,n)=>
+  n%2&&t.toLowerCase()===cue.raw.toLowerCase()&&!--occurrence?'<mark>'+esc(t)+'</mark>':esc(t)
+ ).join('')
+ return '<div class="rvCue" lang="en">'+marked+'</div>'
+}
+// This optional practice never takes over the scheduled card in the desktop window.
+window.sourceWordCount=async id=>(await memory('sourceWords',{id,count_only:true})).total
+window.practiceSourceWords=async function(id){
+ if(document.querySelector('.rvPractice[open]'))return
+ document.querySelector('#player')?.pause()
+ const box=document.createElement('dialog')
+ box.className='rv rvPractice'
+ box.setAttribute('aria-label','本篇生词练习')
+ box.onclose=()=>box.remove()
+ box.innerHTML='<small>正在准备本篇生词…</small>'
+ document.body.append(box)
+ box.showModal()
+ let rows=[],turn=0,index=0,missed=[],shown=false
+ function draw(){
+  const c=rows[index]
+  const status=c?(index+1)+' / '+rows.length:''
+  const title='<div class="rvPracticeBar"><b>本篇生词　'+status+'</b><small>加练不改排期</small>'+act('dismiss','','tiny','x','关闭练习')+'</div>'
+  let body,buttons
+  if(c){
+   body=wordHead(c)+cueLine(c.cue)+(shown?'<div class="rvMeaning">'+esc(c.meaning)+'</div>':'')
+   buttons=shown?act('miss','再练一次','outline')+act('known','记得','primary'):act('show','看本句意思','primary')
+  }else{
+   body='<h3>'+(rows.length?'本轮完成':'本篇还没有可练的生词')+'</h3>'
+   buttons=(missed.length?act('repeat','再练 '+missed.length+' 个词','soft'):'')+
+    (rows.length?act('restart','全部重练','outline'):'')+act('dismiss','回到原文','primary')
+  }
+  box.innerHTML=title+'<div aria-live="polite">'+body+'</div><div class="rvControls">'+buttons+'</div>'
+  icons()
+  box.querySelector('.primary').focus({preventScroll:true})
+ }
+ async function start(){
+  try{
+   rows=(await memory('sourceWords',{id,turn:turn++})).rows
+   if(!box.open)return
+   index=0;missed=[];shown=false
+   draw()
+  }catch(err){box.innerHTML=esc(err.message)+act('dismiss','关闭','link')}
+ }
+ box.onclick=e=>{
+  const button=e.target.closest('button[data-r]')
+  if(!button)return
+  switch(button.dataset.r){
+   case 'dismiss':box.close();return
+   case 'show':shown=true;break
+   case 'miss':case 'known':
+    if(button.dataset.r==='miss')missed.push(rows[index])
+    index++;shown=false;break
+   case 'repeat':rows=missed;missed=[];index=0;break
+   case 'restart':button.disabled=true;return start()
+   default:return
+  }
+  draw()
+ }
+ await start()
+}
 const when=t=>{
  if(!t)return '暂无排期'
  const sec=Math.ceil(t-Date.now()/1000)
@@ -12,6 +78,230 @@ const when=t=>{
  if(sec<3600)return Math.ceil(sec/60)+' 分钟后'
  const date=new Date(t*1000),time=date.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false})
  return (date.toDateString()===new Date().toDateString()?'今天':date.toLocaleDateString('zh-CN',{month:'short',day:'numeric'}))+' '+time
+}
+function contextTools(){
+ let sourceList=[],texts=[]
+ function source(origin){
+  if(!origin)return ''
+  const suffix=origin.page?' · 第 '+origin.page+' 页':origin.start?' · '+fmt(origin.start):''
+  if(!origin.id||origin.id==='practice')return origin.title?'<small class="savedSource">'+esc(origin.title+suffix)+'</small>':''
+  const i=sourceList.push(origin)-1
+  return act('locate:'+i,(origin.title||'回到出处')+suffix,'rvSource','arrow-up-right')
+ }
+ function learn(text,origin,target='',occurrence=0){
+  if(!text)return ''
+  const n=texts.push({origin,target,occurrence})-1
+  return `<div class="rvText" data-learn="${n}" lang="en">${esc(text)}</div>`
+ }
+ function setupTexts(root){
+  const normalized=text=>text.toLowerCase().normalize('NFKC').replace(/[‐‑]/g,'-').replace(/’/g,"'")
+  for(const node of root.querySelectorAll('[data-learn]')){
+   const {origin,target,occurrence}=texts[+node.dataset.learn]
+   shibeiStudyText(node,origin)
+   if(!target)continue
+   const wanted=normalized(target).split(/\s+/)
+   const words=[...node.querySelectorAll('.readWord')]
+   let found=0
+   for(let i=0;i<=words.length-wanted.length;i++){
+    const phrase=words.slice(i,i+wanted.length)
+    if(!phrase.every((word,j)=>normalized(word.textContent)===wanted[j]))continue
+    if(occurrence&&++found!==occurrence)continue
+    for(const word of phrase)word.classList.add('savedTarget')
+   }
+  }
+ }
+ function context(c){
+  let rows=[],chosen=''
+  const f=c.focus
+  for(const [i,sense] of (c.senses||[]).entries()){
+   let examples=0
+   for(const [j,row] of (sense.contexts||[]).entries()){
+    const current=f&&f.sense===i&&f.example===j
+    const text=current?f.cue.text:row.text||row.example
+    if(!text)continue
+    const legacy=db.words.find(w=>w.word.toLowerCase()===c.word.toLowerCase()&&w.video===row.video)
+    const id=row.media_id||legacy?.media_id
+    const title=row.video||''
+    // Older PDF vocabulary entries stored the page in the source caption.
+    const pageSuffix=id?.startsWith('pdf-')?title.match(/\s*·\s*第\s*(\d+)\s*页$/):null
+    const page=row.page||(pageSuffix?Number(pageSuffix[1]):null)
+    const origin={id,title:pageSuffix?title.slice(0,pageSuffix.index):byId(id)?.title||title,text,start:row.start,page,locator:row.locator}
+    const label=!current&&c.senses.length>1?'<small>'+esc(sense.meaning)+'</small>':''
+    const block=`<div class="rvContext${current?' rvCurrent':''}">${label}${learn(text,origin,row.raw||c.word,row.occurrence)}${source(origin)}</div>`
+    if(current)chosen=block
+    else rows.push(block)
+    examples++
+   }
+   if(f&&!examples)rows.push('<p>'+esc(sense.meaning)+'</p>')
+  }
+  if(chosen)return chosen+(rows.length?'<details class="rvOther"><summary>'+(c.senses.length>1?'其他释义与例句':'更多例句')+'</summary>'+rows.join('')+'</details>':'')
+  if(!rows.length&&c.context)rows.push(learn(c.context,{},c.word))
+  return rows.length>1?rows[0]+'<details><summary>另有 '+(rows.length-1)+' 处语境</summary>'+rows.slice(1).join('')+'</details>':rows.join('')
+ }
+ return {source,context,setupTexts,locate:index=>locateSource(sourceList[index])}
+}
+window.openReviewSettings=async function(){
+ const {preferences}=await memory('status')
+ function choices(name,title,items){
+  const radios=items.map(([value,label])=>`<label>
+   <input type="radio" name="${name}" value="${value}" ${preferences[name]===value?'checked':''}>
+   <span>${label}</span></label>`).join('')
+  return `<fieldset><legend>${title}</legend><div>${radios}</div></fieldset>`
+ }
+ const memoryModes=[['fsrs','FSRS 自适应'],['simple','简单等级']]
+ const orders=[['mixed','新旧交替'],['review_first','复习优先'],['new_first','新词优先']]
+ modal('单词卡设置',`<div class="rvSettings">
+  ${choices('memory_mode','复习方式',memoryModes)}
+  <small id="rvModeHelp"></small>
+  ${choices('study_order','出题顺序',orders)}
+  <label class="rvAutoHide"><input type="checkbox" name="auto_hide" ${preferences.auto_hide?'checked':''}>
+   贴边后，鼠标移开时自动收起</label>
+ </div>`,'保存',async values=>{
+  await memory('preferences',{version:preferences.version,memory_mode:values.memory_mode,
+   study_order:values.study_order,auto_hide:values.auto_hide==='on'})
+  changed('preferences')
+ })
+ const form=dialog.querySelector('form')
+ const describe=()=>{
+  $('#rvModeHelp').textContent=form.elements.memory_mode.value==='fsrs'?
+   '根据每次回答调整复习间隔，已有的到期时间保留。':
+   '认识升一级，模糊保持原级，不认识降两级并在 1 分钟后重考。'
+ }
+ form.onchange=describe
+ describe()
+}
+
+function savedWord(row,tools){
+ const examples=tools.context(row)
+ return `<section class="savedWord" data-key="${esc(row.key)}">
+  <div class="savedWordHead"><strong lang="en">${esc(row.word)}</strong>${row.ipa?'<small>'+esc(row.ipa)+'</small>':''}</div>
+  <div class="savedMeaning">${esc(row.meaning)}</div>
+  ${examples?'<div class="savedExamples">'+examples+'</div>':''}
+ </section>`
+}
+function savedSentence(row,index,tools){
+ return `<div class="savedSentence">
+  <div class="savedText" lang="en" data-sentence="${index}">${esc(row.text)}</div>
+  <div>${tools.source({...row.src,text:row.text})}
+   ${act('analyze:'+index,'语法分析','link','braces')}</div>
+ </div>`
+}
+function analyzeSaved(button,row){
+ const {src,text,key}=row
+ StudyCards.popup(button,{...src,text,kind:'sentence',saved:true,autoAnalyze:true,
+  async analyze(mode,cache_only,upgrade){
+   if(mode==='grammar'&&!upgrade){
+    const cached=await grammar('lesson',{key})
+    if(cached.result)return cached
+   }
+   return api('lesson',{id:src.id,unit:'excerpt',text,mode,cache_only,upgrade})
+  }})
+}
+window.addEventListener('patterns:changed',()=>document.querySelector('.savedShelf')?.refreshPatterns())
+window.mountSaved=function(host){
+ const root=document.createElement('section')
+ root.className='rv savedShelf'
+ root.innerHTML=bar('<h1>词句收录</h1>','<div class="savedAction"></div>')+
+  `<div class="savedTabs">
+   <button data-r="words">单词 <span></span></button>
+   <button data-r="sentences">句子 <span></span></button>
+   <button data-r="patterns" title="按写作用途或关键词找句型 · Alt+J" aria-keyshortcuts="Alt+J">句型 <span></span></button>
+  </div>
+  <div class="savedRows" aria-live="polite"></div><div class="savedPages"></div>`
+ host.replaceChildren(root)
+ const list=root.querySelector('.savedRows')
+ const pages=root.querySelector('.savedPages')
+ const tabs=root.querySelector('.savedTabs')
+ const action=root.querySelector('.savedAction')
+ const patternCount=tabs.querySelector('[data-r=patterns] span')
+ const limit=30
+ let section=filters.section||'words',offset=0,request=0,tools,rows=[],patterns,countRequest=0
+ root.refreshPatterns=async()=>{
+  if(patterns)return patterns.refresh()
+  const ticket=++countRequest
+  try{
+   const total=await PatternShelf.count()
+   if(ticket===countRequest&&!patterns)patternCount.textContent=total
+  }catch{if(ticket===countRequest&&!patterns)patternCount.textContent=''}
+ }
+ function switchSection(){
+  patterns=null
+  pages.replaceChildren()
+  list.replaceChildren()
+  list.classList.toggle('savedWordGrid',section==='words')
+  for(const tab of tabs.querySelectorAll('button'))tab.setAttribute('aria-pressed',tab.dataset.r===section)
+  search.placeholder={words:'搜索单词或释义',sentences:'搜索原句或来源',patterns:'搜索句型或写作用途，如「对比两种方法」'}[section]
+  if(section==='patterns'){
+   action.innerHTML=act('newPattern','手动收藏','outline','plus')
+   patterns=PatternShelf.mount(list,total=>{patternCount.textContent=total})
+  }else{
+   action.replaceChildren()
+  }
+  icons()
+  refresh()
+ }
+ async function refresh(reset=false){
+  if(!root.isConnected)return
+  if(patterns&&reset)return patterns.searchNow()
+  const ticket=++request
+  const words=section==='words'
+  if(reset)offset=0
+  const q=search.value.trim()
+  try{
+   const [stats,sentences,book]=await Promise.all([
+    memory('status'),
+    grammar('browse',section==='sentences'?{q,limit,offset}:{limit:1}),
+    words?memory('browse',{q,limit,offset,newest:true}):null
+   ])
+   if(ticket!==request||!root.isConnected)return
+   tabs.querySelector('[data-r=words] span').textContent=stats.total
+   tabs.querySelector('[data-r=sentences] span').textContent=sentences.total
+   if(patterns)return
+   const expanded=new Set([...list.querySelectorAll('.savedWord details[open]')].map(el=>el.closest('.savedWord').dataset.key))
+   tools=contextTools()
+   rows=words?book.rows:sentences.rows
+   const total=words?book.total:sentences.matched
+   list.innerHTML=rows.map((row,i)=>words?savedWord(row,tools):savedSentence(row,i,tools)).join('')
+   for(const card of list.querySelectorAll('.savedWord'))if(expanded.has(card.dataset.key))card.querySelector('details')?.setAttribute('open','')
+   if(!rows.length){
+    const tip=words?'在字幕、文章或论文里点一个单词，选择「加入生词本」。':'选中原句，在句子工具里点「加入句子本」。'
+    list.innerHTML='<div class="savedEmpty">'+icon(q?'search':'bookmark')+(q?'没有找到匹配的内容':tip)+'</div>'
+   }
+   tools.setupTexts(list)
+   for(const node of list.querySelectorAll('[data-sentence]'))shibeiStudyText(node,rows[+node.dataset.sentence].src)
+   pages.innerHTML=total>limit?
+    (offset?act('prev','上一页','link'):'')+`<small>${1+offset/limit} / ${Math.ceil(total/limit)}</small>`+
+    (offset+limit<total?act('more','下一页','link'):''):''
+   icons()
+  }catch(error){
+   if(ticket!==request||!root.isConnected||patterns)return
+   pages.innerHTML=''
+   list.innerHTML='<div class="savedEmpty">'+esc(error.message)+act('retry','重试','link')+'</div>'
+  }
+ }
+ window.refreshSaved=refresh
+ root.onclick=e=>{
+  const button=e.target.closest('[data-r]')
+  if(!button)return
+  const [cmd,num]=button.dataset.r.split(':')
+  if(cmd==='locate')return tools.locate(+num).catch(error=>toast(error.message))
+  if(cmd==='analyze')return analyzeSaved(button,rows[+num])
+  if(cmd==='newPattern')return PatternShelf.add()
+  if(cmd==='words'||cmd==='sentences'||cmd==='patterns'){
+   if(section===cmd)return
+   filters.section=section=cmd
+   offset=0
+   search.value=''
+   return switchSection()
+  }
+  if(cmd==='prev'||cmd==='more'){
+   offset+=cmd==='prev'?-limit:limit
+   window.scrollTo(0,0)
+  }
+  refresh()
+ }
+ switchSection()
+ if(!patterns)root.refreshPatterns()
 }
 let active
 const changed=kind=>channel?.postMessage(kind)
@@ -21,22 +311,27 @@ async function dueCount(){
  if(!badge||['#mini','#review'].includes(location.hash))return
  const id=++refreshId
  try{
-  const [words,sentences]=await Promise.all([memory('status'),grammar('status')])
+  const words=await memory('status')
   if(id!==refreshId)return
-  const total=words.due+sentences.due
-  badge.textContent=total
-  badge.hidden=!total
-  $('#reviewEntry').title=`到期 ${words.due} 词、${sentences.due} 句 · Ctrl+Alt+R`
+  badge.textContent=words.due
+  badge.hidden=!words.due
+  $('#reviewEntry').title=`到期 ${words.due} 词 · Ctrl+Alt+R`
  }catch{badge.hidden=true}
 }
 window.reviewChanged=kind=>{
  changed(kind==='word'?'content':kind)
  if(active?.mounted())active.sync()
- else dueCount()
+ else{
+  if(kind==='word')dueCount()
+  if(view==='saved'&&!current)window.refreshSaved?.()
+ }
 }
 if(channel)channel.onmessage=e=>{
  if(active?.mounted())active.refresh(e.data)
- else dueCount()
+ else{
+  if(e.data!=='sentence')dueCount()
+  if(view==='saved'&&!current)window.refreshSaved?.()
+ }
 }
 window.addEventListener('DOMContentLoaded',dueCount)
 window.addEventListener('focus',()=>{if(active?.mounted())active.sync();else dueCount()})
@@ -47,355 +342,146 @@ window.mountReview=function(host){
  const root=document.createElement('section')
  root.className='rv rv-mini'
  host.replaceChildren(root)
- let w,g,kind='word',got=null,seq=0,round=[],trial=null,guess=null,hinted=false,hint=false,showCN=false,plain=false,retry=null
- let pinned=localStorage.getItem('review:pin')==='1',menu=false,lastWord=null
+ let w,got=null,lastWord=null
  const native=!!window.chrome?.webview
  const mounted=()=>root.isConnected
  const self=active={mounted,busy:false,sync,key,refresh}
  const pending=new Set()
  async function refresh(which){
+  if(which==='sentence')return
   if(which==='content'){await load().catch(()=>{});which='word'}
   if(!mounted())return
   if(self.busy){pending.add(which);return}
-  if(which===kind)guard(update)
- }
- let sourceList=[],texts=[]
- function source(origin){
-  if(!origin?.id||origin.id==='practice')return ''
-  const i=sourceList.push(origin)-1
-  const suffix=origin.page?' · 第 '+origin.page+' 页':origin.start?' · '+fmt(origin.start):''
-  return act('locate:'+i,(origin.title||'回到出处')+suffix,'rvSource','corner-up-left')
- }
- function learn(text,origin){
-  if(!text)return ''
-  const n=texts.push(origin)-1
-  return `<div class="rvText" data-learn="${n}" lang="en">${esc(text)}</div>`
- }
- function setupTexts(){
-  for(const node of root.querySelectorAll('[data-learn]'))shibeiStudyText(node,texts[+node.dataset.learn])
-  const answer=root.querySelector('.rvSentence')
-  if(answer){
-   const c=trial||g.card
-   if(guess!==null)for(const phrase of answer.children)shibeiStudyText(phrase,{...c.src,context:c.text})
-   answer.onmouseup=e=>{
-    const sel=getSelection()
-    if(sel.isCollapsed||!answer.contains(sel.anchorNode)||!answer.contains(sel.focusNode))return
-    const text=sel.toString().trim()
-    if(!text)return
-    e.stopPropagation()
-    const raw=/^[a-zA-Z]+(?:['’-][a-zA-Z]+)*$/.test(text)?text:null
-    StudyCards.popup(e.target,{...c.src,text:raw?c.text:text,kind:raw?'word':'sentence',raw,
-     analyze:(mode,cache_only,upgrade)=>api('lesson',{id:c.src.id,unit:'excerpt',text:raw?c.text:text,mode,cache_only,upgrade})})
-   }
-  }
-  icons()
- }
- function context(c){
-  let rows=[]
-  for(const sense of c.senses||[])for(const row of sense.contexts||[]){
-   const text=row.text||row.example
-   if(!text)continue
-   const legacy=db.words.find(w=>w.word.toLowerCase()===c.word.toLowerCase()&&w.video===row.video)
-   const origin={id:row.media_id||legacy?.media_id,title:row.video,text,start:row.start,page:row.page,locator:row.locator}
-   rows.push(`<div class="rvContext">${c.senses.length>1?'<small>'+esc(sense.meaning)+'</small>':''}${learn(text,origin)}${source(origin)}</div>`)
-  }
-  if(!rows.length&&c.context)rows.push(learn(c.context,{}))
-  return rows.length>1?rows[0]+'<details><summary>另有 '+(rows.length-1)+' 处语境</summary>'+rows.slice(1).join('')+'</details>':rows.join('')
+  if(which==='preferences')return sync()
+  guard(update)
  }
  const controls=html=>'<div class="rvControls">'+html+'</div>'
- function choices(opts,prefix){
-  return '<div class="rvChoices">'+opts.map((o,i)=>act(prefix+':'+i,'ABCD'[i]+'　'+o,'outline')).join('')+act(prefix+':skip','不认识','link')+'</div>'
- }
- function empty(label,due){
-  return `<div class="rvEmpty">${icon('circle-check')}<h3>${esc(label)}</h3><small>${due?'下次复习 · '+when(due):kind==='sentence'?'在字幕、文章或论文里划一句，点「收录整句」。':'可以切换词书继续学习。'}</small></div>`
- }
- function sentencePanel(){
-  const c=trial||g.card
-  if(!c){
-   const missed=round.filter(x=>x.rating!=='Good')
-   let summary=empty(round.length?'本轮完成':'暂时没有到期的句子',g.next_due)
-   if(round.length)summary+=`<div class="rvResult">独立答对 ${round.filter(x=>x.rating==='Good').length}　用过提示 ${round.filter(x=>x.rating==='Hard').length}　再练 ${round.filter(x=>x.rating==='Again').length}</div>`+
-    controls((missed.length?act('retry:miss','再练没把握的','soft'):'')+act('retry:all','再练一轮','outline'))
-   return summary
-  }
-  const t=c.task,answered=guess!==null,lesson=c.lesson
-  const badge=trial?'同结构例句 · 不改排期':retry?'加练 · 不改排期':''
-  let html=badge?'<small>'+badge+'</small>':''
-  if(!lesson)return html+learn(c.text,c.src)+act('prepare','生成语法练习','soft','sparkles')+
-    '<small class="rvHelp">仅发送这句英文。生成一次，之后可离线练。</small>'+source({...c.src,text:c.text})+
-    controls(act('manual','先自己分析','link'))
-  if(!t)return html+learn(c.text,c.src)+manualPanel(c)
-  html+=`<h2>${esc(t.question)}</h2><div class="rvSentence" lang="en">${lesson.units.map((u,i)=>{
-   const cls=[i>=t.focus&&i<=t.end?'focus':'',answered&&t.answer===i?'correct':'',guess===i&&i!==t.answer?'incorrect':'',plain&&!u.main?'faded':''].join(' ')
-   return act('pick:'+i,u.t,cls)
-  }).join(' ')}</div>`
-  if(!answered){
-   html+='<small>点原句里的词组作答</small>'
-   if(hint)html+='<div class="rvHint">'+esc(t.hint)+'</div>'
-   html+=controls(act('hint',hint?'收起提示':'给点提示','link','lightbulb')+act('reveal','看拆解','outline'))
-  }else{
-   const ok=guess===t.answer
-   html+=`<div class="rvWhy"><strong>${ok?(hinted?'借助提示找到了':'答对了'):guess<0?'一起看这句话':'再看一下这层关系'}</strong>　${esc(t.why)}</div>`
-   html+=controls(act('plain',plain?'看完整句':'只看主干','link')+act('cn',showCN?'收起中文':'整句中文','link')+act('analysis','拆开读','link'))
-   if(showCN)html+='<div class="rvMeaning">'+esc(lesson.meaning)+'</div>'
-   if(!trial&&!retry&&got){
-    html+='<small>下次复习 · '+when(got.due)+'</small>'+controls(act('undo','撤销','','undo-2')+
-     (ok?act('correct',got.rating==='Again'?'改回答对':'我是猜的','link'):'')+
-     act('pattern','换句试试','soft','sparkles')+act('next','下一句','primary','arrow-right'))
-   }else if(!trial)html+=controls(act('next','下一句','primary'))
-  }
-  if(trial)html+=controls(act('backTrial','回到原句','outline'))
-  else html+=source({...c.src,text:c.text})
-  return html
- }
- function manualPanel(c){
-  return (c.lesson?.units?act('analysis','看拆解','link'):'')+(got?controls(act('undo','撤销')+act('next','下一句','primary')):
-   controls(act('rate:Again','没读懂','rvAgain')+act('rate:Hard','模糊','outline')+act('rate:Good','读懂了','primary')))+source({...c.src,text:c.text})
+ function empty(){
+  const hint=w.next_due?'下次复习 · '+when(w.next_due)+'\n到期会自动出现':
+   w.total?'当前没有新词和到期词':'在字幕、文章或论文中加入生词'
+  return '<div class="miniFace emptyFace"><div class="rvWord">拾贝生词本</div><div class="rvIPA"></div>'+
+   '<div class="rvMeaningSlot"><div class="rvMeaning">'+esc(hint)+'</div></div></div>'+
+   controls(act('next','再看看 [空格/enter]'))
  }
  function quickWord(){
   const c=got||w.card
-  if(!c)return empty('暂时没有待练单词',w.next_due)+act('books','去选词书','link')
-  const head=`<div class="rvWord" lang="en">${esc(c.word)}</div><div class="rvIPA">${esc(c.ipa)}</div>`
-  const action=(cmd,label,key,cls='')=>`<button data-r="${cmd}" type="button" class="${cls}">${label}<kbd>${key}</kbd></button>`
+  if(!c)return empty()
+  const head=wordHead(c)
+  const action=(cmd,label,tip,cls='')=>act(cmd,label,cls,'',tip)
   if(got){
-   const detail=`<div class="rvMeaning">${esc(c.meaning)}</div>${context(c)}`
+   const detail=`<div class="rvMeaningSlot"><div class="rvMeaning reveal">${esc(c.meaning)}</div></div>`
    return '<div class="miniFace back">'+head+detail+'</div>'+controls(
-    act('undo','','','undo-2','撤销 · Ctrl+Z')+(got.can_correct?action('correct','选错了','Z'):'')+action('next','下一词','Enter','yes'))
+    (got.can_correct?action('correct','选错了  [空格]','选错了 · 空格 / Z','wrong'):'')+
+    action('next',got.can_correct?'下一个 [enter]':'下一个 [空格/enter]','下一个'))
   }
-  if(c.mode==='choice')return head+'<div class="rvChoices">'+c.options.map((o,i)=>act('answer:'+i,(i+1)+'　'+o,'outline')).join('')+action('answer:skip','不认识','空格')+'</div>'
-  return '<div class="miniFace">'+head+'</div>'+controls(
-   action('answer:unknown','不认识','空格','no')+action('answer:fuzzy','模糊','M')+action('answer:known','认识','Enter','yes'))
+  return '<div class="miniFace">'+head+'<div class="rvMeaningSlot" aria-hidden="true"></div></div>'+controls(
+   action('answer:unknown','不认识','不认识 · 空格','no')+
+   action('answer:fuzzy','模糊','费劲但成功想起意思 · M')+
+   action('answer:known','认识','认识 · Enter','yes'))
  }
- function options(word){
-  const info=word?`已学 ${w.learned} / ${w.total}　到期 ${w.due}`:`已收录 ${g.total} 句　到期 ${g.due}`
-  const mode=select('mode','答题方式',[['brush','刷词'],['choice','四选一']],w.mode)
-  const schedule=select('memory_mode','复习排期',[['fsrs','FSRS'],['simple','固定间隔']],w.memory_mode)
-  return `<div class="miniOptions">
-   ${word?act('books',w.book.name,'bookPick','book-open','切换词书 · '+w.book.name):''}
-   <small>${info}</small>
-   <div>${act('browse',word?'浏览单词':'已收句子','','list')}${act('assessment','词汇量测评','','chart-no-axes-column')}</div>
-   <div>${word?'<label>答题 '+mode+'</label>':''}<label>复习排期 ${schedule}</label></div>
-  </div>`
+ function fitWord(){
+  const face=root.querySelector('.miniFace')
+  const word=face.querySelector('.rvWord')
+  // The compact VocabApp card uses 26px Georgia and reduces oversized words.
+  if(face.classList.contains('emptyFace'))return
+  for(let size=26;size>14&&face.scrollHeight>face.clientHeight;size--){
+   word.style.fontSize=(size-1)+'px'
+  }
+ }
+ function applyWindowPreference(){
+  if(native)desktopAction(w.preferences.auto_hide?'mini:compact':'mini:compact:pin')
+ }
+ function studyStatus(){
+  const card=got||w?.card
+  if(!card)return ''
+  const label=card.study_label
+  if(!got||!Number.isFinite(got.due))return label
+  const seconds=got.due-Date.now()/1000
+  if(seconds<=0)return label+' · 已到期'
+  const [unit,name]=seconds>=86400?[86400,'天']:seconds>=3600?[3600,'小时']:[60,'分钟']
+  return label+' · '+Math.ceil(seconds/unit)+' '+name+'后'
  }
  function draw(){
-  if(!mounted()||!w||!g)return
-  sourceList=[];texts=[]
-  const word=kind==='word',choice=word&&w.card?.mode==='choice'
-  const state=word&&got?({known:'认识',unknown:'再练一次',fuzzy:'模糊'})[got.feedback]:''
-  const title=word?w.book.name+' · 已学 '+w.learned+' / '+w.total:'语法复习'
-  const tools=act('menu','',menu?'pinned':'','ellipsis','词书与复习设置')+
-   (native?act('pin','',pinned?'pinned':'',pinned?'pin-off':'pin',pinned?'取消固定':'固定小窗')+
-    act('fold','','','chevrons-right','收回贝壳'):'')+act('close','','','x','关闭小窗和贝壳')
-  const tabs=act('word','单词',word?'miniTab on':'miniTab')+act('sentence','句子',word?'miniTab':'miniTab on')
-  root.classList.toggle('brush',!menu&&word&&!choice&&!!(got||w.card))
-  root.innerHTML=`<div class="miniBar">${tabs}<span class="${got?'rvResult':''}">${menu?'':state}</span>
-   <span class="rvInfo" title="${esc(title)} · 按住拖动"><span>${esc(title)}</span></span>${tools}</div>
-   <div class="rvQuestion">${menu?options(word):word?quickWord():sentencePanel()}</div><div class="rvError" role="status"></div>`
-  setupTexts()
-  if(native)desktopAction('mini:compact'+(pinned?':pin':''))
+  if(!mounted()||!w)return
+  root.classList.add('brush')
+  root.innerHTML=`<div class="miniBar"><span class="rvMiniStatus" aria-live="polite">${esc(studyStatus())}</span>${act('close','','','','关闭小窗和贴边条')}</div>
+   <div class="rvQuestion">${quickWord()}</div><div class="rvError" role="status"></div>`
+  fitWord()
+  icons()
+  applyWindowPreference()
  }
+ const statusTimer=setInterval(()=>{
+  if(!mounted()){clearInterval(statusTimer);return}
+  const badge=root.querySelector('.rvMiniStatus')
+  if(badge&&got){
+   const text=studyStatus()
+   if(badge.textContent!==text)badge.textContent=text
+  }
+ },1000)
  function key(e){
   if(e.isComposing||e.altKey||e.metaKey||e.shiftKey||e.target.closest('input,textarea,select,[contenteditable=true]')||
     document.querySelector('dialog[open],.scPopup'))return
   if(e.key==='Escape'&&!e.ctrlKey){
    e.preventDefault()
    if(e.repeat)return
-   if(menu){menu=false;draw()}else if(native)desktopAction('mini:fold')
+   if(native)desktopAction('mini:fold')
    return
   }
-  if(menu)return
-  if(kind!=='word'||!w)return
+  if(!w)return
   const k=e.key.toLowerCase()
   let cmd
   if(e.ctrlKey){
    if(k==='z'&&lastWord)cmd='undo'
   }else if(got){
-   if(k==='enter')cmd='next'
+   if(k==='enter'||k===' '&&!got.can_correct)cmd='next'
    if(got.can_correct&&(k==='z'||k===' '))cmd='correct'
-  }else if(w.card?.mode==='choice'){
-   if(/^[1-4]$/.test(k))cmd='answer:'+(Number(k)-1)
-   if(k===' ')cmd='answer:skip'
   }else if(w.card){
    cmd=({enter:'answer:known',m:'answer:fuzzy',' ':'answer:unknown'})[k]
-  }else if(k==='enter')cmd='next'
+  }else if(k==='enter'||k===' ')cmd='next'
   if(!cmd)return
   e.preventDefault();e.stopImmediatePropagation()
   if(e.repeat||self.busy)return
   if(native)desktopAction('mini:key')
   guard(()=>click({dataset:{r:cmd}}))
  }
- function reset(){
-  got=null;trial=null;guess=null;hinted=hint=showCN=plain=false;retry=null
- }
- async function update(key=null){
-  const n=++seq
-  const result=await Promise.all([
-   kind==='word'?memory('next'):memory('status'),
-   kind==='sentence'?grammar('next',key?{key}:{}):{}
-  ])
-  if(!mounted()||n!==seq)return
-  ;[w,g]=result
+ async function update(){
+  const next=await memory('next')
+  if(!mounted())return
+  w=next
   if(lastWord?.revision!==w.revision)lastWord=null
-  reset();draw()
+  got=null
+  draw()
  }
  async function sync(){
-  if(self.busy||!w||got||trial||retry)return
+  if(!mounted()||self.busy||!w)return
   try{
-   const state=kind==='word'?await memory('status'):await grammar('next')
-   if(mounted()&&!self.busy&&!got&&(kind==='word'?w.revision!==state.revision||w.due!==state.due:g.card?.token!==state.card?.token))await update()
-  }catch{}
- }
- async function settings(params){
-  await memory('settings',{...params,revision:w.revision})
-  changed('word');await update()
- }
- async function books(){
-  const data=await memory('books')
-  modal('选择词书','<input id="rvFilter" autocomplete="off" placeholder="搜索词书或教材"><div id="rvList"></div>')
-  const filter=$('#rvFilter'),list=$('#rvList')
-  function paint(){
-   const q=filter.value.trim().toLowerCase()
-   list.innerHTML=data.books.map((b,i)=>{
-    const title=b.id===w.personal.id?'个人词书 · 拾贝生词本':[...(b.path||[]),b.name].filter(Boolean).join(' / ')
-    return (title+b.name).toLowerCase().includes(q)?act('book:'+i,title+'　'+b.count,b.id===w.book.id?'soft':''):''
-   }).join('')
-  }
-  list.onclick=e=>guard(async()=>{
-   const cmd=e.target.closest('[data-r]')?.dataset.r
-   if(!cmd)return
-   menu=false;await settings({book:data.books[+cmd.split(':')[1]].id})
-   dialog.close()
-  })
-  filter.oninput=paint;paint();filter.focus()
- }
- async function browse(){
-  const words=kind==='word'
-  modal(words?w.book.name:'已收句子','<div class="row"><input id="rvFilter" placeholder="搜索">'+(words?select('filter','状态',[['all','全部'],['new','新词'],['learned','已学'],['due','到期']],'all'):'')+'</div><div id="rvList"></div>')
-  const filter=$('#rvFilter'),list=$('#rvList'),status=dialog.querySelector('select')
-  const all=words?null:(await grammar('browse')).rows
-  let ticket=0,offset=0,rows=[]
-  async function paint(){
-   const n=++ticket,q=filter.value.trim().toLowerCase()
-   const filtered=all?.filter(x=>x.text.toLowerCase().includes(q))
-   const out=words?await memory('browse',{q,filter:status.value,limit:30,offset}):{total:filtered.length,rows:filtered.slice(offset,offset+30)}
-   if(!list.isConnected||ticket!==n)return
-   rows=out.rows
-   list.innerHTML=rows.map((r,i)=>words?`<details><summary>${esc(r.word)}　<small>${esc(r.status)}</small></summary><div>${esc(r.meaning)}</div>${context(r)}</details>`:
-    act('review:'+i,r.text)+`<small>${r.due?when(r.due):'新句'} · ${esc(r.src.title)}</small>`).join('')+
-    controls((offset?act('prev','上一页'):'')+'<small>共 '+out.total+' 条</small>'+(offset+30<out.total?act('more','下一页'):''))
-   for(const el of list.querySelectorAll('[data-learn]'))shibeiStudyText(el,texts[+el.dataset.learn])
-   icons()
-  }
-  list.onclick=e=>guard(async()=>{
-   const button=e.target.closest('[data-r]')
-   if(!button)return
-   const [cmd,num]=button.dataset.r.split(':')
-   if(cmd==='locate'){dialog.close();return locateSource(sourceList[+num])}
-   if(cmd==='review'){menu=false;dialog.close();await update(rows[+num].key);if(g.card?.due>Date.now()/1000){retry=[];draw()}return}
-   offset+=cmd==='more'?30:-30;await paint()
-  })
-  filter.oninput=()=>{offset=0;paint().catch(e=>toast(e.message))}
-  if(status)status.onchange=filter.oninput
-  await paint();filter.focus()
- }
- async function assessment(){
-  const {history,active}=await memory('quiz_history')
-  modal('词汇量测评','<section id="rvExam"><p>40–80 道四选一，随时退出，下次接着答。测评不改复习时间。</p>'+act('start',active?'继续测评':'开始测评','primary')+
-   history.slice(0,8).map(h=>'<p>'+esc(h.date)+'　约 '+h.estimate+' 词</p>').join('')+'</section>')
-  const box=$('#rvExam')
-  let quiz
-  box.onclick=e=>guard(async()=>{
-   const cmd=e.target.closest('[data-r]')?.dataset.r
-   if(!cmd)return
-   const v=cmd.split(':')[1]
-   box.textContent='正在准备…'
-   quiz=await memory('quiz',quiz?{token:quiz.token,choice:v==='skip'?null:+v}:{})
-   if(!box.isConnected)return
-   box.innerHTML=quiz.done?`<h2>约 ${quiz.estimate} 词</h2><p>估计范围 ${quiz.low} – ${quiz.high} · 答对 ${quiz.correct} / ${quiz.answered}</p><small>结果为粗略估计，仅作参考。</small>`:
-     `<small>已答 ${quiz.answered} 题</small><div class="rvWord">${esc(quiz.word)}</div>${choices(quiz.options,'exam')}`
-  })
- }
- async function sentenceGrade(rating){
-  if(trial||retry){if(!trial&&g.card&&!g.card.task)await next();else draw();return}
-  got=await grammar('answer',{token:g.card.token,rating})
-  Object.assign(g,await grammar('status'))
-  round.push({key:g.card.key,rating})
-  changed('sentence');draw()
- }
- let trialBefore
- async function next(){
-  if(retry){
-   const rest=retry.slice()
-   if(rest.length){
-    await update(rest.shift())
-    retry=rest;draw();return
+   const state=await memory('status')
+   if(!mounted()||self.busy||state.preferences.version<w.preferences.version)return
+   if(w.preferences.version!==state.preferences.version){
+    w.preferences=state.preferences
+    applyWindowPreference()
    }
-  }
-  await update()
+   if(!got&&(w.revision!==state.revision||w.due!==state.due))guard(update)
+  }catch{}
  }
  async function click(button){
   const [cmd,value]=button.dataset.r.split(':')
-  const isWord=kind==='word'
   switch(cmd){
-   case 'word':case 'sentence':
-    menu=false
-    if(kind!==cmd){kind=cmd;return update()}
-    break
-   case 'menu':menu=!menu;break
-   case 'fold':desktopAction('mini:fold');return
-   case 'pin':pinned=!pinned;localStorage.setItem('review:pin',pinned?'1':'0');break
    case 'close':if(native)desktopAction('mini:close');else window.close();return
-   case 'locate':return locateSource(sourceList[+value])
-   case 'books':return books()
-   case 'browse':return browse()
-   case 'assessment':return assessment()
-   case 'next':return next()
+   case 'next':return update()
    case 'answer':{
-    const params=w.card.mode==='choice'?{choice:value==='skip'?null:+value}:{feedback:value}
-    w=await memory('answer',{token:w.card.token,...params});got=w.result
+    w=await memory('answer',{token:w.card.token,feedback:value});got=w.result
     lastWord={review_id:got.review_id,revision:w.revision}
     changed('word');break
    }
    case 'undo':case 'correct':{
-    if(isWord){
-     w=await memory(cmd,{review_id:got?.review_id||lastWord?.review_id,revision:w.revision})
-     got=w.result;changed(kind)
-     lastWord=got?{review_id:got.review_id,revision:w.revision}:null
-     if(cmd==='correct')return next()
-    }else{
-     const rating=got.rating==='Again'?(hinted?'Hard':'Good'):'Again'
-     const res=await grammar(cmd,{token:g.card.token,rating})
-     changed(kind)
-     if(cmd==='undo'){round.pop();return update(g.card.key)}
-     got=res;round.at(-1).rating=rating
-    }
+    w=await memory(cmd,{review_id:got?.review_id||lastWord?.review_id,revision:w.revision})
+    got=w.result
+    changed('word')
+    lastWord=got?{review_id:got.review_id,revision:w.revision}:null
+    if(cmd==='correct')return update()
     break
    }
-   case 'prepare':g.card=await grammar('prepare',{key:g.card.key});changed('sentence');break
-   case 'manual':g.card.lesson={};g.card.task=null;break
-   case 'rate':return sentenceGrade(value)
-   case 'hint':hint=!hint;hinted=true;break
-   case 'plain':plain=!plain;break
-   case 'cn':showCN=!showCN;break
-   case 'pick':case 'reveal':
-    if(guess!==null)return
-    guess=cmd==='reveal'?-1:+value
-    try{await sentenceGrade(guess===(trial||g.card).task.answer?(hinted?'Hard':'Good'):'Again')}
-    catch(e){guess=null;throw e}
-    return
-   case 'pattern':
-    trial=await grammar('pattern',{key:g.card.key})
-    trialBefore={guess,hinted,showCN,plain}
-    guess=null;hinted=showCN=plain=hint=false;break
-   case 'backTrial':trial=null;({guess,hinted,showCN,plain}=trialBefore);break
-   case 'analysis':{
-    const c=trial||g.card
-    StudyCards.popup(button,{...c.src,kind:'sentence',text:c.text,
-     analyze:(mode,cache_only,upgrade)=>mode==='grammar'&&c.lesson?.units?Promise.resolve({result:c.lesson}):
-      api('lesson',{id:c.src.id,unit:'excerpt',text:c.text,mode,cache_only,upgrade})})
-    return
-   }
-   case 'retry':retry=round.filter(x=>value==='all'||x.rating!=='Good').map(x=>x.key);return next()
    default:return
   }
   draw()
@@ -403,7 +489,6 @@ window.mountReview=function(host){
  async function guard(fn){
   if(self.busy)return
   self.busy=true
-  root.querySelectorAll('select').forEach(el=>el.disabled=true)
   const timer=setTimeout(()=>{if(mounted()){const msg=root.querySelector('.rvError');if(msg)msg.textContent='正在准备…'}},260)
   try{await fn()}
   catch(e){
@@ -416,7 +501,6 @@ window.mountReview=function(host){
    }
   }finally{
    clearTimeout(timer);self.busy=false
-   root.querySelectorAll('select').forEach(el=>el.disabled=false)
    const msg=root.querySelector('.rvError')
    if(msg?.textContent==='正在准备…')msg.textContent=''
    if(pending.size){
@@ -426,18 +510,9 @@ window.mountReview=function(host){
   }
  }
  root.onclick=e=>{
-  if(e.target.closest('.rvSentence')&&!getSelection().isCollapsed)return
-  const b=e.target.closest('button[data-r]')
+  const b=e.target.closest('[data-r]')
   if(b)guard(()=>click(b))
  }
- root.onchange=e=>{if(e.target.dataset.setting)guard(()=>settings({[e.target.dataset.setting]:e.target.value}))}
- // A native dropdown can extend beyond the card. Keep it open while choosing.
- root.addEventListener('pointerdown',e=>{
-  if(native&&e.target.closest('select'))desktopAction('mini:compact:pin')
- })
- root.addEventListener('focusout',e=>{
-  if(native&&e.target.matches('select')&&!pinned)desktopAction('mini:compact')
- })
  root.innerHTML='<small>正在读取复习进度…</small>'
  root.onpointerdown=e=>{
   if(native&&!e.button&&e.target.closest('.miniBar')&&!e.target.closest('button')){

@@ -1,37 +1,41 @@
-"""Check the actual desktop UI, blocking all mutations and outside browser traffic."""
+"""Check full sentences and grammar with a private catalogue and no outside traffic."""
 from pathlib import Path
 import os
+import unittest
 from playwright.sync_api import sync_playwright
-import json
-OUT=Path(__file__).resolve().parents[2]/'04_学习记录/整句与语法验收'
-OUT.mkdir(exist_ok=True,parents=True)
-BASE="http://127.0.0.1:"+os.getenv("STUDY_DESK_PORT","18762")+"/"
+import server
+from study_test_host import offline_profile
+
 KEY='9a7cf64d78ef2b9c49c0221a'
-def control(r):
-    if not r.request.url.startswith(BASE):return r.abort()
-    if r.request.method!='GET' and not r.request.url.endswith(('/lookup','/lesson')):
-        return r.fulfill(json={'ok':True})
-    r.continue_()
-with sync_playwright() as w:
+
+
+class Sentences(unittest.TestCase):
+    def test_sentence_tools(self):
+        with offline_profile(server) as (root,attach), sync_playwright() as w:
+            out=Path(os.getenv('SHIBEI_TEST_SHOTS',root/'shots'))
+            out.mkdir(exist_ok=True,parents=True)
+            check(w,attach,out)
+
+
+def check(w,attach,out):
     browser=w.chromium.launch(executable_path=r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe')
     p=browser.new_page(viewport=dict(width=1460,height=980))
-    p.route('**/*',control)
     errors=[]
     p.on('pageerror',lambda e:errors.append(str(e)))
     p.set_default_timeout(9000)
-    p.goto(BASE)
+    attach(p)
     p.locator('button.nav[data-id=all]').click()
     p.locator('article[data-id="'+KEY+'"]').click()
     v=p.locator('#player')
     p.wait_for_selector('.cue')
     def shot(name):
         p.wait_for_timeout(300)
-        p.screenshot(path=OUT/(name+'.png'))
+        p.screenshot(path=out/(name+'.png'))
     def act(name):
         p.locator('[data-act='+name+']').first.click()
     try:
-        rows=p.request.get(BASE+'api/sentences/'+KEY).json()
-        source=p.request.get(BASE+'api/cues/'+KEY).json()
+        rows=p.request.get(server.BASE+'/api/sentences/'+KEY).json()
+        source=p.request.get(server.BASE+'/api/cues/'+KEY).json()
         assert ' '.join(r[2] for r in rows)==' '.join(r[2] for r in source)
         print('All words preserved',len(source),'->',len(rows))
         for i,head,tail in [(3,'At Forethought,','more productive.'),(4,'To make','human brain!'),(7,'All of','a biological neural network.')]:
@@ -45,7 +49,7 @@ with sync_playwright() as w:
         shot('sentences')
         p.locator('#c3 [data-act=grammar]').click()
         def diagram(i):
-            p.wait_for_selector('.scSyntax .scUnit',timeout=135000)
+            p.wait_for_selector('.scSyntax .scUnit')
             assert ''.join(''.join(p.locator('.scUnit').all_text_contents()).split())==''.join(rows[i][2].split())
             assert p.locator('.scUnit.essential').count()>0
             assert not p.locator('.scDetail').count()
@@ -80,3 +84,6 @@ with sync_playwright() as w:
         shot('failure')
         raise
     finally:browser.close()
+
+if __name__=='__main__':
+    unittest.main()

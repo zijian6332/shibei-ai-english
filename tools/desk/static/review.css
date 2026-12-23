@@ -16,92 +16,65 @@
 .rvSource svg{flex-shrink:0}
 .rvControls{justify-content:center;margin:16px 0 6px}
 .rvControls button{min-width:75px}
-.rvChoices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:18px}
-.rvChoices .outline{white-space:normal;line-height:1.5;min-height:50px;text-align:left;justify-content:flex-start;overflow-wrap:anywhere}
-.rvChoices .link{grid-column:1/-1;justify-self:center}
-.rvResult,.rvHelp{display:block;color:var(--muted);margin-top:14px}
 .rvError{color:#b04a34;text-align:center}
 .rvError:not(:empty){padding-top:14px}
-.rvAgain{color:#ab4538;background:#fff1ec}
-.rvEmpty{display:grid;gap:8px;justify-items:center;padding:15px 0}
-.rvEmpty svg{color:#268369;width:28px;height:28px}
-.rvSentence{font:21px/1.85 "Segoe UI",sans-serif;text-align:left;margin:0 -3px 16px}
-.rvSentence button{display:inline;user-select:text;padding:3px 6px;white-space:normal;line-height:1.6;border-radius:7px;margin:2px 0;border-bottom:2px solid #dce4f1;text-align:left;transition:opacity .15s}
-.rvSentence .focus{color:#244cc9;background:#e7edff;border-color:#758cee}
-.rvSentence .correct{background:#dff6ed;color:#116c50;border-color:#35ae80}
-.rvSentence .incorrect{background:#fff0e8;color:#a54923;border-color:#e99462}
-.rvSentence .faded{opacity:.24}
-.rvHint,.rvWhy{margin:15px 0 10px;padding:13px 17px;background:#f2f5ff;color:#2f4c80;border-radius:12px;text-align:left;font-size:15px;line-height:1.7}
-.rv details,.rv details summary,#rvList summary{cursor:pointer;color:var(--muted)}
-#rvFilter{width:100%;min-width:80px;flex:1;padding:10px}
-#rvList{max-height:55vh;overflow:auto;margin:10px 0}
-#rvList>button,#rvList>details{display:block;padding:11px;text-align:left;white-space:normal;width:100%;border-bottom:1px solid var(--border)}
-#rvList>small{display:block;padding:4px 10px}
-.rv-mini .rvQuestion h2{font-size:14px;margin:1px 0 6px}
-.rv-mini .rvSentence,.rv-mini .rvText{font-size:14px;line-height:1.45}
-.rv-mini .rvSentence{margin:3px 0 6px}
-.rv-mini .rvSentence button{line-height:1.4;padding:2px 3px;margin:1px 0;text-align:left}
+.rv details summary{cursor:pointer}
+.rv-mini .rvText{font-size:14px;line-height:1.45}
 .rv-mini .rvControls{margin:8px 0 0}
 .rv-mini .rvControls button{min-width:0;font-size:13px;padding:6px 8px}
-.rv-mini .rvHint,.rv-mini .rvWhy{font-size:13px;line-height:1.6;padding:8px;margin:7px 0}
-.rv-mini .rvChoices,.miniWindow #rvExam .rvChoices{gap:5px;margin:5px 0}
-.miniWindow .rvChoices .outline{min-height:31px;padding:4px 7px;font-size:13px}
-.miniWindow .rvChoices button:last-child{grid-column:1/-1}
 .miniWindow #dialog{max-width:100vw;max-height:100dvh;height:100dvh;border:1px solid #c8d4e6;border-radius:15px;padding:6px 12px;scrollbar-width:thin}
 .miniWindow #dialog>.bar{position:sticky;top:-6px;z-index:1;background:white;gap:4px;flex-wrap:nowrap;margin:0 0 2px}
 .miniWindow #dialog h2{font-size:15px;line-height:1.35;overflow-wrap:anywhere}
 .miniWindow #dialog .tiny{padding:4px}
-.miniWindow #dialog #rvFilter,.miniWindow #dialog select{padding:5px 7px;font-size:13px}
-.miniWindow #rvList{margin:5px 0 0;max-height:calc(100dvh - 90px);scrollbar-width:thin}
-.miniWindow #rvList>button,.miniWindow #rvList>details{padding:5px;font-size:13px;overflow-wrap:anywhere}
-.miniWindow #rvExam{font-size:13px}
-.miniWindow #rvExam .rvWord{margin:0;font:22px Georgia,serif}
-body.miniWindow{background:#f5f8fc;min-width:0;overflow:hidden}
+body.miniWindow{background:#f3f6fa;min-width:0;overflow:hidden}
 .miniWindow #sidebar,.miniWindow #page>header{display:none!important}
 .miniWindow #page{margin:0}
 .miniWindow #content{padding:0;margin:0;min-width:0;width:100%;max-width:none}
-.rv-mini{display:flex;flex-direction:column;height:100dvh;padding:4px 12px 10px;border:1px solid #c8d4e6;border-radius:15px}
-.rv-mini .miniBar{display:flex;align-items:center;color:#516686;font-size:12px;cursor:move;user-select:none;gap:3px;margin:0 -5px;min-height:27px}
-.miniBar>button{width:27px;height:27px;padding:0;border-radius:7px;color:inherit}
-.miniBar button:hover,.miniBar .pinned{background:#e0e9fa;color:#264fb4}
-.miniBar svg{width:15px;height:15px}
-.miniBar .miniTab{width:auto;padding:0 8px;font-size:13px}
-.miniBar .miniTab.on{color:#244bbe;background:#e5ecff;font-weight:600}
-.miniBar .miniTab+span{margin-left:6px}
-.miniBar .rvInfo{align-self:stretch}
-.miniBar .rvInfo span{display:none}
-.miniBar .rvInfo:after{content:'';position:absolute;top:17px;left:calc(50% - 12px);width:24px;height:3px;border-radius:3px;background:#ccd5e7}
-.miniOptions{display:grid;gap:5px;font-size:13px;color:#455977}
-.miniOptions>div{display:flex;align-items:center;justify-content:space-evenly;gap:5px}
-.miniOptions .bookPick{overflow:hidden;white-space:normal;line-height:1.3;padding:5px;background:#e8efff;color:#2246ae}
-.miniOptions small{font-size:12px}
-.miniOptions button{padding:3px 7px}
-.miniOptions select{font-size:13px;border:1px solid #dae2f2;background:white;padding:4px;border-radius:7px}
-.rv-mini .rvQuestion:has(.rvChoices) .rvWord{display:inline;font-size:21px}
-.rv-mini .rvQuestion:has(.rvChoices) .rvIPA{display:inline;margin-left:6px;font-size:13px}
-.rv-mini .miniBar .rvInfo{flex:1;min-width:0;padding:0 5px;border:0;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
-.rv-mini .miniBar .rvResult{color:#286661;padding:0;background:none;margin:0 0 0 6px;font-size:12px}
+/* VocabApp 1.5.3 compact brush card: its light palette, 356×196 layout,
+   and reserved answer area. Preserve Shibei's close-only drag bar. */
+.rv-mini{display:flex;flex-direction:column;height:100dvh;padding:8px 14px 10px;background:#f3f6fa;border-radius:18px;box-shadow:inset 0 0 0 1px #cbd4df;font-family:"Microsoft YaHei UI",sans-serif}
+.rv-mini .miniBar{display:flex;align-items:center;justify-content:space-between;flex:0 0 24px;cursor:move;user-select:none}
+.rv-mini .rvMiniStatus{font:11px/14px "Microsoft YaHei UI",sans-serif;color:#586981}
+.rv-mini .miniBar>button{width:24px;height:24px;padding:0;border:1px solid transparent;border-radius:5px;color:#586981;font:16px/1 "Microsoft YaHei UI",sans-serif}
+.rv-mini .miniBar>button::before{content:"✕"}
+.rv-mini .miniBar>button:hover{background:#e0e7f0;color:#3c516d;border-color:#cbd4df}
+.rv-mini .miniBar>button:active{background:#c9d5e4;color:#293547;border-color:#cbd4df}
 .rv.rv-mini .rvQuestion{flex:1;width:100%;min-height:0;overflow:auto;padding:6px 3px;scrollbar-width:thin}
 .rv.rv-mini.brush .rvQuestion{display:flex;flex-direction:column;overflow:hidden;padding:0}
-.rv-mini .miniFace{min-height:0;overflow:auto;scrollbar-width:thin;align-content:safe center;flex:1;padding:4px}
-.rv.rv-mini .rvWord{font:500 30px/1.17 Georgia,"Times New Roman",serif;letter-spacing:0;color:#102344}
-.rv.rv-mini .rvIPA{font:16px/1.4 "Segoe UI",sans-serif;margin:4px 0;color:#49628a}
-.rv.rv-mini .back .rvWord{display:inline;font-size:23px}
-.rv.rv-mini .back .rvIPA{display:inline;margin-left:8px;font-size:14px}
-.rv.rv-mini .rvMeaning{font-size:16px;line-height:1.52;margin:6px 0;user-select:text}
+.rv-mini .miniFace{display:flex;flex-direction:column;justify-content:safe center;min-height:0;overflow:auto;scrollbar-width:thin;flex:1}
+.rv.rv-mini .rvWord{flex:none;font:400 26px/1.153846 Georgia,"Times New Roman",serif;letter-spacing:0;color:#293547;margin:0}
+.rv.rv-mini .rvIPA{flex:none;font:18px/24px "Segoe UI","Microsoft YaHei UI",sans-serif;min-height:24px;margin:0;color:#596b83}
+.rv-mini .rvMeaningSlot{flex:0 0 48px;padding-top:6px;min-height:0;overflow:auto;scrollbar-width:thin}
+.rv.rv-mini .emptyFace .rvWord{font:18px/30px "Microsoft YaHei UI",sans-serif;color:#355e62}
+.rvCue{margin:6px 0 0;font-size:15px;line-height:1.5;color:#2d4261;text-wrap:pretty}
+.rvCue mark,.rvTarget{color:#193fa9;background:#dde7ff;font-weight:600;border-radius:4px;padding:0 2px}
+.rv .rvOther summary{font-size:13px;text-align:left;padding:2px 4px}
+.rv .rvOther[open]{text-align:left}
+.rvCurrent .rvSource svg{width:15px;height:15px}
+.rvPractice{width:min(450px,92vw);padding:18px 22px 14px;text-align:center;scrollbar-width:thin}
+.rvPracticeBar{display:flex;align-items:center;gap:10px;margin-bottom:20px}
+.rvPracticeBar small{color:var(--muted)}
+.rvPracticeBar button{margin-left:auto}
+.rvPractice .rvWord{font:30px Georgia,serif}
+.rvPractice .rvIPA{margin-bottom:0}
+.rvPractice .rvCue{margin:18px 0 10px;font-size:17px;line-height:1.75;text-align:left;background:#f6f8fd;border-radius:12px;padding:12px 16px}
+.rvPractice .rvMeaning{color:#214697;font-weight:600}
+.rvPractice .rvControls{gap:10px}
+.rv.rv-mini .rvMeaning{font:17px/21px "Microsoft YaHei UI",sans-serif;min-height:42px;align-content:safe center;margin:0;color:#34445b;user-select:text}
+.rv-mini .rvMeaning.reveal{animation:rvReveal 190ms cubic-bezier(.215,.61,.355,1) both}
+@keyframes rvReveal{from{opacity:0}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){.rv-mini .rvMeaning.reveal{animation:none}}
 .rv.rv-mini .rvContext,.rv.rv-mini .rvText{font-size:14px;margin:7px 0}
 .rv.rv-mini .rvContext{background:white}
-.rv.rv-mini.brush .rvControls{flex-wrap:nowrap;gap:7px;margin:4px 0 0}
-.rv.rv-mini.brush .rvControls button,.rv.rv-mini .rvChoices button:last-child{background:#e6ecf5;color:#274268;flex:1;gap:5px;font-size:14px;padding:0 6px;height:36px;border-radius:10px}
-.rv.rv-mini.brush button[data-r=undo]{flex:0 0 36px}
-.rv.rv-mini.brush .rvControls .yes{background:#dceceb;color:#175f58}
-.rv.rv-mini.brush .rvControls button:hover,.rv.rv-mini .rvChoices button:last-child:hover{filter:brightness(.94)}
-.rv-mini kbd{display:inline!important;font:11px "Segoe UI",sans-serif;opacity:.8;border:0;background:transparent;padding:0}
-.rv.rv-mini .rvChoices{margin:5px 0 0}
-.rv.rv-mini .rvChoices .outline{background:white;white-space:normal}
-.rv.rv-mini .rvChoices button:last-child{flex:none}
-.rv.rv-mini .rvEmpty{gap:2px;padding:2px 0}
-.rv.rv-mini .rvEmpty h3{font-size:15px}
+.rv.rv-mini.brush .rvControls{flex:0 0 36px;flex-wrap:nowrap;gap:10px;margin:0}
+.rv.rv-mini.brush .rvControls button{background:#e0e7f0;color:#3c516d;flex:1 1 0;min-width:0;gap:0;font:15px/19px "Microsoft YaHei UI",sans-serif;padding:4px 12px;height:36px;border-radius:12px;transition:none;white-space:pre}
+.rv.rv-mini.brush .rvControls button:hover{background:#d4deeb}
+.rv.rv-mini.brush .rvControls button:active{background:#c9d5e4}
+.rv.rv-mini.brush .rvControls button.no{border:1px solid #cbd4df;flex:0 0 calc((100% - 20px)/3)}
+.rv.rv-mini.brush .rvControls button.yes{background:#dbe7e9;color:#355e62}
+.rv.rv-mini.brush .rvControls button.yes:hover,.rv.rv-mini.brush .rvControls button.yes:active{background:#ccdde0}
+.rv.rv-mini.brush .rvControls button.wrong{border:1px solid #cbd4df;background:transparent;color:#596b83;font-size:14px;flex:0 0 calc((100% - 10px)*.4)}
+.rv.rv-mini.brush .rvControls button.wrong:hover{background:#e0e7f0;color:#34445b}
 .rv.rv-mini .rvError:not(:empty){position:absolute;bottom:10px;left:12px;right:12px;padding:6px;background:white;border:1px solid #e5d3c5;border-radius:10px;z-index:2}
 .miniWindow .scPopup{width:calc(100vw - 20px);min-width:0}
 .learnText,.learnText .readWord{user-select:text;cursor:text}
@@ -110,3 +83,54 @@ body.miniWindow{background:#f5f8fc;min-width:0;overflow:hidden}
 .importDrafts{margin:12px 0;color:var(--muted)}
 .importDrafts summary{cursor:pointer}
 .scPlay button[data-card-action=collect]{color:var(--blue);margin-left:auto}
+
+.savedShelf{max-width:1080px;margin:0 auto}
+.savedShelf>.bar{margin-bottom:12px}
+.savedTabs,.savedPages,.savedSentence>div:last-child,.savedEmpty{display:flex;align-items:center;gap:12px}
+.savedTabs{margin-bottom:14px;gap:6px}
+.savedTabs button{font-size:15px;color:#475572;padding:7px 14px}
+.savedTabs button[aria-pressed=true]{background:var(--pale);color:var(--blue);font-weight:600}
+.savedTabs span{font:13px "Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+.savedRows{border:1px solid var(--border);background:white;border-radius:16px;overflow:hidden}
+.savedRows>*+*{border-top:1px solid var(--border)}
+.savedWordGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,345px),1fr));gap:12px;background:none;border:0;border-radius:0;overflow:visible}
+.savedWordGrid .savedWord{min-width:0;padding:16px 19px 15px;background:white;border:1px solid var(--border);border-radius:14px}
+.savedWordGrid .savedEmpty{grid-column:1/-1;background:#fff;border:1px solid var(--border);border-radius:14px}
+.savedWordHead{display:flex;align-items:baseline;gap:5px 9px;flex-wrap:wrap}
+.savedWordHead strong{font:650 20px/1.35 "Segoe UI",sans-serif;color:var(--ink)}
+.savedWordHead small{font-size:13px;color:var(--muted)}
+.savedMeaning{color:#374965;font-size:14px;line-height:1.65;white-space:pre-line;margin-top:5px}
+.savedExamples{border-top:1px solid #e9edf4;padding-top:9px;margin-top:11px}
+.savedExamples summary{color:#60708a;font-size:12px;margin-top:7px;cursor:pointer}
+.savedExamples .rvContext{background:none;padding:0;margin:0}
+.savedExamples details .rvContext{margin-top:10px}
+.savedExamples .rvText{font:15px/1.6 Georgia,"Times New Roman",serif;color:#394760}
+.savedExamples .savedTarget{color:#254fba;background:#eaf0ff;border-radius:3px;font-weight:600;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.savedExamples .learnText .readWord:hover{background:#e3eaff}
+.savedSource{display:block;font-size:12px;color:var(--muted);line-height:1.45;margin-top:5px}
+.savedSentence{padding:20px 24px}
+.savedText{font:18px/1.65 Georgia,"Times New Roman",serif;color:#1b304d}
+.savedSentence>div:last-child{justify-content:space-between;margin-top:6px}
+.savedSentence .link{margin-left:auto}
+.savedShelf .rvSource{min-width:0;padding:3px 0;color:var(--muted);font-size:12px;gap:5px}
+.savedShelf .rvSource:hover{color:var(--blue)}
+.savedShelf .rvSource svg{width:14px}
+.savedEmpty{justify-content:center;min-height:180px;color:var(--muted);padding:22px}
+.savedPages{justify-content:center;margin:12px}
+.rvSettings fieldset{margin:0;padding:0;border:0;min-width:0}
+.rvSettings legend{font-size:14px;font-weight:600;margin:0 0 9px;padding:0}
+.rvSettings fieldset>div{display:flex;gap:7px;flex-wrap:wrap}
+.rvSettings fieldset label{position:relative;cursor:pointer}
+.rvSettings fieldset input{position:absolute;opacity:0;pointer-events:none}
+.rvSettings fieldset span{padding:7px 14px;font-size:14px;border:1px solid var(--border);border-radius:9px}
+.rvSettings fieldset input:checked+span{background:var(--pale);border-color:#bacafa;color:#254dc0;font-weight:600}
+.rvSettings fieldset input:focus-visible+span{outline:2px solid #8fa9ff}
+.rvSettings small{display:block;margin:9px 0 21px}
+.rvSettings .rvAutoHide{flex-direction:row;align-items:center;gap:9px;cursor:pointer;border-top:1px solid var(--border);margin-top:20px;padding-top:15px;font-size:14px}
+.rvAutoHide input{width:16px;height:16px;margin:0;accent-color:var(--blue)}
+@media(max-width:720px){
+ .savedWordGrid .savedWord{padding:14px}
+ .savedSentence{padding:14px}
+ .savedTabs{flex-wrap:wrap}
+ .savedTabs button{padding:6px 9px}
+}

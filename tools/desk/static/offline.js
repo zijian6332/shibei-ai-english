@@ -58,7 +58,7 @@ async function setCaptions(mode){
  if($('#captions')){active=-2;follow($('#player'))}
 }
 document.addEventListener('keydown',e=>{
- if(!$('#caption')||document.querySelector("dialog[open],.scPopup")||e.ctrlKey||e.metaKey||e.altKey||e.repeat||e.target.closest('textarea,input,select,[contenteditable=true]'))return
+ if(!$('#caption')||document.querySelector("dialog[open],.scPopup,.detailMore[open]")||e.ctrlKey||e.metaKey||e.altKey||e.repeat||e.target.closest('textarea,input,select,[contenteditable=true]'))return
  const action={e:'english',b:'dual',c:'hideSubs',f:'expand'}[e.key.toLowerCase()]
  if(action){e.preventDefault();$('[data-act='+action+']')?.click()}
 })

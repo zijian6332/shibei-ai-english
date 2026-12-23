@@ -90,6 +90,15 @@ class Grammar(unittest.TestCase):
             self.assertIn('task',self.call('pattern',key=self.key))
         self.assertEqual(self.call('status')['due'],1)
 
+    def test_personal_window_uses_fsrs_even_with_imported_simple_setting(self):
+        before=memory.dispatch({'op':'status'})
+        memory.dispatch(dict(op='settings',revision=before['revision'],memory_mode='simple'))
+        self.call('answer',scope='personal',token=self.call('next')['card']['token'],rating='Good')
+        with closing(sqlite3.connect(memory.DB)) as c:
+            state=json.loads(c.execute('select state from sentence_cards').fetchone()[0])
+        self.assertEqual(state['memory_mode'],'fsrs')
+        self.assertEqual(memory.dispatch({'op':'status'})['memory_mode'],'simple')
+
     def test_schedule_changes_are_prospective(self):
         before=memory.dispatch({'op':'status'})
         memory.dispatch(dict(op='settings',revision=before['revision'],memory_mode='simple'))

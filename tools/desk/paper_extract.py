@@ -6,6 +6,7 @@ import re
 import threading
 
 import pymupdf as pdf
+import paper_math
 
 
 class _PdfError(ValueError):
@@ -61,13 +62,28 @@ def _page(doc, number):
     return page
 
 
-def render(path, number):
+def page_sizes(path):
+    """Reserve space for each displayed page without rasterizing the document."""
+    with _document(path) as doc:
+        return [(r.width, r.height) for r in (p.rect for p in doc)]
+
+
+def render(path, number, formula=None):
     """A bounded PNG, including annotations but never interactive actions."""
     with _document(path) as doc:
         page = _page(doc, number)
         w, h = page.rect.width, page.rect.height
         scale = min(1800 / w, 2600 / h)
-        pixmap = page.get_pixmap(matrix=pdf.Matrix(scale, scale), colorspace=pdf.csRGB, alpha=False)
+        clip = None
+        if formula is not None:
+            # Render just the original equation at high DPI, never a whole
+            # enlarged page. Only accept an index into our own detected boxes.
+            found = next((f for f in _read(page).get('formulas', ()) if f['from'] == formula), None)
+            if not found:
+                raise _PdfError("未找到该公式。")
+            clip = (pdf.Rect(found['box']) + (-1, -1, 1, 1)) & page.rect
+            scale = min(7, 2400 / clip.width, 720 / clip.height)
+        pixmap = page.get_pixmap(matrix=pdf.Matrix(scale, scale), clip=clip, colorspace=pdf.csRGB, alpha=False)
         return pixmap.tobytes("png")
 
 
@@ -263,7 +279,12 @@ def _read(page):
         if b in stamps and (rect.x1 < .08 * width or rect.x0 > .92 * width):
             continue
         words.append(dict(text=text, box=list(rect)))
-    return layout_words(width, height, words)
+    data = layout_words(width, height, words)
+    paper_math.annotate(page, data)
+    if data.get("formulas"):
+        for block in data["blocks"]:
+            block["text"] = _text([line["words"] for line in block["lines"]])
+    return data
 
 
 def page_data(path, number):

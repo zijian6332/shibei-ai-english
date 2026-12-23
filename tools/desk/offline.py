@@ -141,6 +141,8 @@ def prepare_listening():
 
 def refresh():
     lib.refresh()
+    import newspaper
+    newspaper.publish()
 
 if __name__=="__main__":
     import sys

@@ -19,12 +19,11 @@ def answer(url,json,**kwargs):
         assert data['selected']=='safeguards' and data['occurrence']==1
         assert data['before'].endswith('their ') and data['after'].startswith(' on AI research')
         result=codec.dumps(dict(meaning='防护措施',pos='n.',ipa='ˈseɪfɡɑːrd',why='这里指研究中的保护措施。'))
-    elif data.get('sentence')=='Scientists study new models.':
+    elif data.get('sentence')=='study new models':
         result=codec.dumps(dict(units=[
-            dict(t='Scientists',role='主语',tip='说明谁在研究。'),
             dict(t='study',role='谓语',tip='说明科学家在做什么。'),
             dict(t='new',role='定语',tip='修饰 models。',to='models'),
-            dict(t='models.',role='宾语',tip='说明研究对象。')],meaning='科学家研究新模型。'))
+            dict(t='models',role='宾语',tip='说明研究对象。')],meaning='研究新模型'))
     elif data.get('sentence','').startswith('Yesterday,'):
         result=codec.dumps(dict(units=[
             dict(t='Yesterday,',role='时间状语',tip='说明何时发布。',to='posted'),
@@ -63,7 +62,7 @@ def run(out):
         c.execute('DELETE FROM news_opens')
         c.execute('DROP TABLE IF EXISTS study_cache')
         c.execute('UPDATE items SET done=0')
-        c.execute('DELETE FROM settings WHERE k IN (?,?)',(f.KEY,s.newspaper.LESS))
+        c.execute('DELETE FROM settings WHERE k IN (?,?,?)',(f.KEY,s.newspaper.LESS,s.newspaper.DAILY_SIZE))
         sample=lib.get_item(c,'6cca9118be0c4ecd99ed94d3')
         picks=[sample]
         for r in c.execute("SELECT id FROM items WHERE json_extract(data,'$.feed') IN (SELECT id FROM feeds) AND json_extract(data,'$.kind') IN ('资讯','博客')"):
@@ -84,12 +83,12 @@ def run(out):
             dict(item=older['id'],source=older['source'],url=older['url'],original=older['title'],
                  title=older['title'],date=yesterday,topic='Research',ai=False)])))
     edits=[]
-    def edit(day,candidates,history,less):
+    def edit(day,candidates,history,less,size=6):
         edits.append(less)
         pool={r['id'] for r in candidates}
         return [dict(item=x['id'],title=x['title'],topic=news_editor.TOPICS[i%6],ai=True,
                      deck='Scientists study new models.' if i==0 else x.get('summary','')[:125],reason='本地导读验证')
-                for i,x in enumerate(picks) if x['id'] in pool][:6]
+                for i,x in enumerate(picks) if x['id'] in pool][:size]
     news_editor.edit=edit
     ws=create_server(s.app,host='127.0.0.1',port=s.PORT,threads=6)
     threading.Thread(target=ws.run,daemon=True).start()
@@ -101,6 +100,8 @@ def run(out):
         def guard(route):
             r=route.request
             op=r.url.split('/')[-1]
+            if r.url.startswith(s.BASE+'/api/') and op in ('memory','patterns') and r.post_data_json['op'] in ('status','sourceWords'):
+                return route.continue_()
             if r.url.startswith(s.BASE+'/') and (r.method=='GET' or op in ['press','progress','lookup','lesson','word','signal','context','contextChoice']):
                 if op=='press':press.append(r.post_data_json['op'])
                 elif r.method=='POST' and not (op=='lesson' and r.post_data_json.get('cache_only')):
@@ -148,19 +149,30 @@ def run(out):
             assert l('.nav span').all_text_contents()[:5]==['今日学习','AI 前沿','论文精读','资料库','我的收藏']
             nav('all')
             assert l('select').count()==0
+            assert l('header [data-act=add],header [data-act=refresh]').count()==0
+            assert l('#content [data-act=add],#content [data-act=collections]').count()==0
+            assert l('#sidebar .groupTag,#sidebar [data-act=collections],#sidebar [data-act=group]').count()==0
             click('[data-act=filter][data-id=最新收录]')
             shot('资料库')
+            click('[data-act=settings]')
             click('[data-act=feeds]')
+            assert l('#dialog [data-act=refresh]').count()==1
             print('feeds',l('.feed').count())
             p.keyboard.press('Escape')
-            click('.groupTag')
+            click('[data-act=settings]')
+            click('#dialog [data-act=resourcesSettings]')
+            click('#dialog [data-act=collections]')
+            click('#dialog .groupTag')
             p.wait_for_selector('.resource')
+            assert l('.nav[data-id=all].active').is_visible()
             assert not l('.libPills button').count()
             click('[data-act=settings]')
             print(p.inner_text('.settingsLinks'))
             p.keyboard.press('Escape')
             open_front()
             assert press==['front'] and not l('.pressMenu:visible,.pressChinese').count()
+            assert not l('.newsFoot,.pressTip').count()
+            assert not l('[data-news=next],[data-news=quiz]').count()
             titles=l('.newsHeadline').all_text_contents()
             shot('头版')
             # The printed headline and deck are selectable, independent of the full article.
@@ -187,13 +199,13 @@ def run(out):
             assert p.inner_text('.scPopup .scQuote')=='study new models'
             assert l('.chosenLine').count()==1 and calls==['lookup']
             click('.scPopup [data-mode=grammar]')
-            assert syntax()=='Scientists study new models.'
+            assert syntax()=='study new models'
             assert not l('.scDetail,.scTranslation').count()
             click('.scPopup [data-mode=bilingual]')
-            assert p.inner_text('.scTranslation')=='科学家研究新模型。'
+            assert p.inner_text('.scTranslation')=='研究新模型'
             close_card()
             select_words(1,3)
-            assert syntax()=='Scientists study new models.'
+            assert syntax()=='study new models'
             click('.scPopup [data-card-action=close]')
             assert not l('.chosenLine,.scPopup').count()
             assert calls==['lookup','lesson'] and press==['front']
@@ -209,15 +221,32 @@ def run(out):
             news('menu');news('less')
             p.get_by_text('恢复推荐 · 模型发布',exact=True).wait_for(state='attached')
             assert l('.newsHeadline').all_text_contents()==titles and 'open' not in press
-            news('next')
-            p.wait_for_selector('.pressStory[data-item="'+picks[6]['id']+'"]')
-            assert edits==[[],['Models']] and not set(titles)&set(l('.newsHeadline').all_text_contents())
-            news('prev')
-            p.wait_for_selector('.pressStory[data-item="'+sample['id']+'"]')
+            click('[data-act=settings]')
+            assert not l('#dialog .importDrafts').count()
+            click('#dialog [data-act=pressSettings]')
+            p.wait_for_selector('#dialog .pressAmountChoices')
+            choices=l('#dialog .pressAmountChoices input')
+            assert choices.count()==3 and choices.nth(1).is_checked()
+            assert not l('#dialog select,#dialog [type=submit],#dialog .actions').count()
+            widths=l('#dialog .pressAmountTile').evaluate_all('(tiles)=>tiles.map(t=>t.getBoundingClientRect().width)')
+            assert max(widths)-min(widths)<1
+            choices.nth(1).press('ArrowLeft')
+            assert choices.first.is_checked()
+            l('#dialog .pressAmountChoices').evaluate("group=>{group.querySelector('input[value=\"6\"]').click();group.querySelector('input[value=\"9\"]').click()}")
+            p.get_by_text('已保存',exact=True).wait_for()
+            assert choices.nth(2).is_checked()
+            with lib.db() as c:assert s.newspaper.daily_size(c)==9
+            p.keyboard.press('Escape')
+            click('[data-act=settings]')
+            click('#dialog [data-act=pressSettings]')
+            p.wait_for_selector('#dialog .pressAmountChoices')
+            assert choices.nth(2).is_checked()
+            p.keyboard.press('Escape')
+            assert edits==[[]]
             assert l('.newsHeadline').all_text_contents()==titles
             news('archive')
             p.wait_for_selector('#newsArchive')
-            assert l('.paperIndex').count()==3
+            assert l('.paperIndex').count()==2
             news('undo')
             p.wait_for_selector('[data-news=undo]',state='detached')
             click('.paperIndex[data-day="'+yesterday+'"]')
@@ -233,7 +262,10 @@ def run(out):
             with patch.object(s.offline,'article',side_effect=ValueError('暂时离线')):
                 news('read')
                 p.wait_for_selector('.newsWarning [data-news=retry]')
-                assert p.inner_text('#storyReader h2')=='英文摘要' and l('[data-act=open]').is_visible()
+                assert p.inner_text('#storyReader h2')=='英文摘要'
+                click('.newsReader .detailMore summary')
+                assert l('.newsReader [data-act=open]').is_visible()
+                p.keyboard.press('Escape')
             for ext in ('.txt','.html.gz'):
                 shutil.copyfile(articles/(older['id']+ext),copies/(older['id']+ext))
             news('retry')
@@ -245,7 +277,7 @@ def run(out):
             news('back')
             news('today')
             p.wait_for_selector('.pressStory[data-index="5"]')
-            assert len(edits)==2
+            assert len(edits)==1
             news('read')
             verify(1)
             p.wait_for_timeout(550)
@@ -329,17 +361,16 @@ def run(out):
             news('finish')
             verify(2)
             assert completed(0) and not completed(1)
-            click('[data-act=storyDone]')
-            p.get_by_text('已完成',exact=True).first.wait_for()
-            assert completed(1)
+            assert not l('[data-act=storyDone]').count()
             news('finish')
             verify(3)
+            assert completed(1)
             p.keyboard.press('Escape')
             p.wait_for_selector('.pressStory[data-index="5"]')
             assert l('.newsRead').all_text_contents()==['已读','已读','已打开']
             p.reload();open_front()
             assert l('.newsRead').all_text_contents()==['已读','已读','已打开']
-            assert len(edits)==2 and l('.newsHeadline').all_text_contents()==titles
+            assert len(edits)==1 and l('.newsHeadline').all_text_contents()==titles
             p.set_viewport_size(dict(width=405,height=820))
             assert p.evaluate('document.body.scrollWidth<=innerWidth')
             news('menu')
@@ -367,6 +398,7 @@ def run(out):
             open_front()
             p.wait_for_selector('#toggle[aria-expanded=true]')
             expanded=l('#sidebar').bounding_box()['width']
+            expanded_icon=l('.nav[data-id=all] > svg').bounding_box()
             def menu_state():
                 return p.url,len(press),l('#sidebar').bounding_box(),l('.nav.active[data-id=daily]').bounding_box()
             before=menu_state()
@@ -376,11 +408,13 @@ def run(out):
             assert menu_state()==before and l('#pearlLogo svg').is_visible()
             def check_rail():
                 p.wait_for_selector('#toggle[aria-expanded=false]')
-                p.wait_for_function("width=>document.querySelector('#sidebar').offsetWidth<width",arg=expanded)
+                p.wait_for_function("()=>document.querySelector('#sidebar').offsetWidth===72")
                 assert l('#pearlLogo svg').is_visible() and l('.nav[data-id=all] > svg:first-child').is_visible()
                 assert not l('#sidebar .nav span:visible').count()
             click('#toggle');check_rail()
-            assert l('#sidebar .nav:visible').count()==l('#sidebar .nav svg:visible').count()==8
+            compact_icon=l('.nav[data-id=all] > svg').bounding_box()
+            assert (expanded_icon['width'],expanded_icon['height'])==(compact_icon['width'],compact_icon['height'])
+            assert l('#sidebar .nav:visible').count()==l('#sidebar .nav svg:visible').count()==7
             p.set_viewport_size(dict(width=1024,height=820))
             assert l('#sidebar').bounding_box()['width']==72
             p.set_viewport_size(dict(width=405,height=820))
@@ -391,8 +425,8 @@ def run(out):
             p.wait_for_selector('#sidebar',state='hidden')
             p.set_viewport_size(dict(width=1420,height=965))
             check_rail()
-            click('.collectionsButton');click('#dialog .groupTag')
-            assert l('.collectionsButton.active').is_visible() and not l('#dialog').is_visible()
+            nav('all');click('[data-act=settings]');click('#dialog [data-act=resourcesSettings]');click('#dialog [data-act=collections]');click('#dialog .groupTag')
+            assert l('.nav[data-id=all].active').is_visible() and not l('#dialog').is_visible()
             nav('all');check_rail()
             open_front();check_rail()
             p.reload();open_front();check_rail()

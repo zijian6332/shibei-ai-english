@@ -12,7 +12,7 @@ import tempfile
 import threading
 
 import pymupdf
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 from waitress import create_server
 
 def sample(root):
@@ -38,6 +38,9 @@ def sample(root):
 
 def run(root):
     os.environ['STUDY_DESK_PORT']='18778'
+    os.environ.update(SHIBEI_LEARNING_DB=str(root/'learning.sqlite'),SHIBEI_VOCAB_USERDATA=str(root/'empty'),
+                      SHIBEI_PERSONAL_BOOK=str(root/'book.json'),SHIBEI_WORD_ARCHIVE=str(root/'archive.json'),
+                      SHIBEI_NO_REFRESH='1')
     import server as s
     src=sample(root)
     with s.lib.db() as original:
@@ -106,7 +109,7 @@ def run(root):
             assert word['text']=='The model learns patterns from examples.' and '第 1 页' in word['video']
             if '--ai' in sys.argv:
                 word_action('ask')
-                popup.locator('.quoteAsk textarea').fill('这个词在这里是什么意思？')
+                popup.locator('.quoteAsk > textarea').fill('这个词在这里是什么意思？')
                 popup.locator('.quoteAsk button[type=submit]').click()
                 l('[data-cite]').first.wait_for(timeout=90000)
                 print('answer',l('#pdfSelection .turn p').first.inner_text())
@@ -116,7 +119,7 @@ def run(root):
             p.keyboard.press('Escape')
             popup.wait_for(state='hidden')
             drag(wds.nth(1),wds.nth(6))
-            copied=l('.pdfCanvas').evaluate("""el => {
+            copied=l('.pdfViewport').evaluate("""el => {
                 const clipboardData = new DataTransfer()
                 el.dispatchEvent(new ClipboardEvent('copy', {clipboardData, cancelable:true}))
                 return clipboardData.getData('text/plain')
@@ -149,7 +152,7 @@ def run(root):
                 word_action('sentence')
                 sentence_card.locator('button.scUnit').first.wait_for()
                 card_action('ask')
-                popup.locator('.quoteAsk textarea').fill('这句话里的 patterns 是什么意思？')
+                popup.locator('.quoteAsk > textarea').fill('这句话里的 patterns 是什么意思？')
                 popup.locator('.quoteAsk button[type=submit]').click()
                 l('#pdfSelection .turn').wait_for(timeout=90000)
                 assert l('#paperTurns .turn blockquote').last.text_content()==word['text']
@@ -170,15 +173,28 @@ def run(root):
             card_action('close')
             click('outline')
             l('#paperOutline [data-part]').filter(has_text='Method').first.click()
-            wds.filter(has_text='lookup').first.wait_for()
-            click('next')
-            wds.filter(has_text='lookup').first.wait_for(timeout=25000)
+            l('.pdfPage[data-page="2"] .paperHeading').first.wait_for()
+            assert p.input_value('.pages input')=='2'
+            assert not l('.paperToolbar [data-tool=ocr],.paperToolbar [data-tool=next],.paperToolbar [data-tool=prev]').count()
+            vp=l('.pdfViewport')
+            vp.hover()
+            p.mouse.wheel(0,vp.evaluate('v=>v.querySelectorAll(".pdfPage")[1].offsetHeight+16'))
+            scan=l('.pdfPage[data-page="3"] .pdfWords span').filter(has_text='lookup').first
+            scan.wait_for(timeout=25000)
+            expect(l('.pages input')).to_have_value('3')
             assert '恢复' in l('[data-tool=ocr]').inner_text()
-            print('ocr',wds.all_text_contents())
-            wds.filter(has_text='lookup').first.dblclick()
+            print('ocr',l('.pdfPage[data-page="3"] .pdfWords span').all_text_contents())
+            scan.dblclick()
             assert selection_text()=='The lookup table stores the model predictions.'
             assert not manual_text.is_visible() and l('#paperOutline').is_visible()
             p.keyboard.press('Escape')
+            click('paste')
+            click('ocr')
+            scan.wait_for(state='detached')
+            expect(l('[data-tool=ocr]')).to_be_enabled()
+            click('paste')
+            click('ocr')
+            scan.wait_for(timeout=25000)
             click('paste')
             assert not manual_text.input_value() and not l('[data-tool=returnSelection]').is_visible()
             manual_text.fill('example')
@@ -225,6 +241,16 @@ def run(root):
                 assert l('.pdfWords .marked').count()>12
                 click('plus')
                 assert l('.pdfWords .marked').count()>12
+                p.keyboard.press('Escape')
+                p.fill('.pages input','5')
+                p.press('.pages input','Enter')
+                inline=l('.pdfPage[data-page="5"] [data-formula=inline]').filter(has_text='𝑘=').first
+                inline.click()
+                popup.locator('.formulaPreview img').evaluate('img=>img.decode()')
+                assert popup.locator('.formulaCard textarea').input_value().replace(' ','')=='k=10'
+                shot('setwise-formula')
+                p.keyboard.press('Escape')
+                print('PASS Zotero Setwise Unicode math, k=10')
             if '--judge' in sys.argv:
                 if l('#paperReader').count():click('back')
                 l('.bar [data-act=paperAdd]').click()
@@ -247,6 +273,27 @@ def run(root):
                     if title=='Interaction-as-a-Judge':
                         assert p.input_value('.pages input')=='5' and link.locator('b').inner_text()=='方法'
                         shot('judge-method')
+                p.fill('.pages input','6')
+                p.press('.pages input','Enter')
+                eq=l('.pdfPage[data-page="6"] [data-formula=display]').first
+                eq.click()
+                popup.locator('.formulaPreview img').evaluate('img=>img.decode()')
+                label='where x is the user prompt'
+                expect(popup.locator('.formulaDefinition')).to_contain_text(label)
+                response=json.dumps(dict(answer='本地测试',evidence=[dict(page=7,quote=label)]))
+                with patch.object(s.study,'ask',return_value=dict(result=response)) as ask:
+                    popup.locator('.quoteAsk > textarea').fill('这里的 x 是什么？')
+                    popup.locator('.quoteAsk [type=submit]').click()
+                    popup.locator('[data-cite]').first.wait_for()
+                    ask.assert_called_once()
+                    guide,payload,thinking=ask.call_args.args
+                    assert not thinking and 'LaTeX' in guide
+                    assert r'\mathcal{L}_{BT}' in payload['selection']
+                    assert 'Bradley–Terry' in payload['excerpts'][0]['text']
+                    assert payload['excerpts'][1]['page']==7 and label in payload['excerpts'][1]['text']
+                popup.locator('[data-cite]').first.click()
+                expect(l('.pdfPage[data-page="7"] .marked').first).to_have_text('where')
+                print('PASS real PDF to AI input and verified citation on next page, mocked model')
                 links.filter(has_text='Abstract').first.click()
                 l('.pdfWords .paperHeading').first.wait_for()
                 datasets=wds.filter(has_text='complementary').first

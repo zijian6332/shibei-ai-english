@@ -27,6 +27,7 @@ def run(tmp):
     item=next(x for x in state['items'] if x['kind']=='播客' and not x['local'])
     with lib.db() as c:
         lib.upsert(c,dict(id=item['id'],audio=s.BASE+'/sample.mp3'))
+        c.execute('UPDATE items SET done=0 WHERE id=?',(item['id'],))
         previous=c.execute('SELECT item FROM listen_picks ORDER BY day DESC,slot DESC LIMIT 1').fetchone()[0]
         c.execute('UPDATE items SET done=0 WHERE id=?',(previous,))
     ws=create_server(s.app,host='127.0.0.1',port=s.PORT,threads=7)
@@ -71,8 +72,9 @@ def run(tmp):
             audio.evaluate('a=>a.pause()')
             assert len(events)==1 and len(list(lib.FRONT.rglob('*.mp3')))==1
             print('PASS One click triggered one audio download and playback at',audio.evaluate('a=>a.currentTime'))
-            p.locator('[data-act=done]').click()
-            p.wait_for_timeout(500)
+            assert not p.locator('[data-act=done]').count()
+            audio.evaluate('a=>{a.currentTime=a.duration-.3;return a.play()}')
+            p.wait_for_function("id=>fetch('/api/state').then(r=>r.json()).then(d=>!!d.items.find(x=>x.id===id)?.done)",arg=item['id'])
             assert len(events)==1 and not errors,(events,errors)
             print('PASS Completion offered next action without automatic downloads.')
         except Exception:

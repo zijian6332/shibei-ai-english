@@ -17,6 +17,36 @@ def response(page, quote=QUOTE):
 
 
 class PaperQuestions(unittest.TestCase):
+    def test_formula_lesson_and_follow_up(self):
+        example = ['假设 A 比 B 高一分。', r'$\sigma(1)\approx0.731$']
+        lesson = dict(answer='比较两项得分。', example=example, symbols=r'$x$ 是请求。', evidence=[])
+        lesson['table'] = [['分差','损失'],[1,0.31],[-1,1.31]]
+        with patch.object(qa.study, 'ask', return_value=dict(result=json.dumps(lesson))) as ask:
+            first = qa.answer('Study', PAGES, 1, '解释公式', 'f(x)', formula=True)
+            self.assertEqual(first['example'], example)
+            self.assertEqual(first['symbols'], lesson['symbols'])
+            self.assertEqual(first['table'][1], ['1','0.31'])
+            self.assertTrue(first['formula'])
+            second = qa.answer('Study', PAGES, 1, '为什么？', history=[dict(first, question='解释公式')])
+            self.assertIn(example[1], ask.call_args.args[1]['history'][0]['answer'])
+            self.assertNotIn('example', second)
+
+    def test_equation_keeps_following_definition_and_verified_page(self):
+        tex = r'L(x) = r_{\theta}(x)'
+        context = 'L(x) = r_θ(x)'
+        definition = 'where x is the user prompt.'
+        texts = [QUOTE * 70, 'We estimate a reward. ' + context + '\n2', definition] + PAGES
+        with patch.object(qa.study, 'ask', return_value=response(3,definition)) as ask:
+            result = qa.answer("Study",texts,2,"请讲解公式",tex,context=context,formula=True)
+        guide,payload,mode = ask.call_args.args
+        self.assertFalse(mode)
+        self.assertIn('上下标',guide)
+        self.assertEqual(payload['selection'],tex)
+        self.assertIn(context,payload['excerpts'][0]['text'])
+        self.assertEqual(payload['excerpts'][1],dict(page=3,text=definition))
+        self.assertLessEqual(len(payload['excerpts']),5)
+        self.assertEqual(result['pages'],[3])
+
     def test_chinese_retrieval_and_payload_budget(self):
         with patch.object(qa.study, 'ask', return_value=response(12)) as ask:
             result = qa.answer("Synthetic study", PAGES, 1, "消融实验发现了什么？")

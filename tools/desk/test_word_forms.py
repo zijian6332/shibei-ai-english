@@ -69,7 +69,7 @@ class IsolatedBook(unittest.TestCase):
         self.enterContext(patch.multiple(s.lib,ROOT=root,DB=cfg/'test.sqlite'))
         self.enterContext(patch.multiple(s.clip_sync,ROOT=root,BOOK=root/'book.json',ARCHIVE=root/'backup.json'))
         self.enterContext(patch.dict(os.environ,TEST_LOCAL_KEY='fixture'))
-        self.enterContext(patch.object(s,'study_item',return_value=dict(title='Example')))
+        self.enterContext(patch.object(s,'study_item',return_value=dict(title='Example',pages=2)))
         self.enterContext(patch.object(s.papers,'get',return_value=dict(title='Example',pages=2)))
         self.post=self.enterContext(patch.object(s.requests,'post'))
         self.client=s.app.test_client()
@@ -106,6 +106,54 @@ class IsolatedBook(unittest.TestCase):
         self.assertEqual([row['word'] for row in book],['embedding'])
         contexts=book[0]['senses'][0]['contexts']
         self.assertEqual([x['text'] for x in contexts],[query['text']])
+
+    def test_reading_encounters_are_not_review_cards(self):
+        first=dict(id='paper',word='novel',text='We introduce a novel neural network architecture.',track=True)
+        self.assertNotIn('pending',self.api('lookup',**first))
+        self.assertFalse(s.clip_sync.BOOK.exists())
+        self.api('word',**first,raw='novel',meaning='新颖的',pos='adj.')
+        self.assertEqual(self.api('lookup',**first)['pending'],[])
+        initial=s.clip_sync.BOOK.read_bytes()
+        second=dict(first,id='article',text='She read a novel.')
+        untouched=self.api('lookup',**dict(second,track=False))
+        self.assertFalse(untouched.get('choice'))
+        self.assertEqual(self.api('lookup',**first)['pending'],[])
+        for skip in (dict(second,text='novel!'),dict(second,text='No matching token.'),
+                     dict(second,id='practice'),dict(second,occurrence=2)):
+            self.assertEqual(self.api('lookup',**skip)['pending'],[])
+        for _ in range(2):
+            response=self.api('lookup',**second)
+            self.assertFalse(response.get('choice') or response.get('context'))
+            self.assertEqual([c['text'] for c in response['pending']],[second['text']])
+        self.assertEqual(self.api('lookup',**first)['pending'][0]['media_id'],'article')
+        self.assertEqual(s.clip_sync.BOOK.read_bytes(),initial)
+        self.api('word',**second,raw='novel',meaning='小说',pos='n.')
+        self.assertEqual(self.api('lookup',**first)['pending'],[])
+        self.assertEqual(len(s.words()),1)
+        self.assertEqual([entry['meaning'] for entry in s.words()[0]['senses']],['新颖的','小说'])
+        self.post.assert_not_called()
+
+    def test_multiple_occurrences_and_sources(self):
+        self.api('word',id='initial',word='bank',raw='bank',text='She called the bank.',meaning='银行',pos='n.')
+        other=dict(id='pdf-last',word='bank',page=1,text='The bank closed. I rested on the bank of the river.',track=True)
+        for page,occurrence in ((1,1),(1,2),(2,2),(2,2)):
+            response=self.api('lookup',**dict(other,page=page,occurrence=occurrence))
+            self.assertEqual(response.get('suggested'),'n.河岸' if occurrence==2 else None)
+        self.assertEqual([(r['page'],r['occurrence']) for r in response['pending']],[(2,2),(1,2),(1,1)])
+        self.api('word',**other,raw='bank',meaning='河岸',pos='n.',occurrence=2)
+        self.assertEqual(len(self.api('lookup',**other)['pending']),2)
+        self.post.assert_not_called()
+
+    def test_academic_glosses_are_hints(self):
+        text='We test a neural network architecture with a self-attention mechanism.'
+        for term,meaning in (('architecture','n.架构'),('mechanism','n.机制')):
+            result=self.api('lookup',id='article',word=term,text=text)
+            self.assertIn(meaning,result['meaning'])
+            self.assertEqual(result['suggested'],meaning)
+            self.assertFalse(result.get('choice'))
+        self.assertNotIn('suggested',self.api('lookup',word='architecture',text='They studied Roman architecture.'))
+        self.assertFalse(s.clip_sync.BOOK.exists())
+        self.post.assert_not_called()
 
     def test_paper_translation(self):
         q=dict(id='pdf-test',page=1,op='bilingual',selection=self.passage)

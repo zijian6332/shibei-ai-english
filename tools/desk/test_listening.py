@@ -68,7 +68,8 @@ def test(root):
             with l.lib.db() as c:assert l.profile(c)["target"]>target
             p.locator('video').evaluate("v=>{v.currentTime=v.duration-.35;v.play()}")
             p.wait_for_selector("[data-act=next]")
-            wait("document.querySelector('[data-act=done]').textContent.includes('已完成')")
+            assert not p.locator('[data-act=done]').count()
+            p.wait_for_function("id=>fetch('/api/state').then(r=>r.json()).then(d=>!!d.items.find(x=>x.id===id)?.done)",arg=first)
             p.screenshot(path=l.lib.ROOT/"logs/listen-done.png")
             preview=s.state()["listen"]["preview"]
             click("next")
@@ -80,8 +81,8 @@ def test(root):
                 assert new["item"]!=first and new["slot"]==app["pick"]["slot"]+1
                 assert l.profile(c)["completed"]>=1
             print("Confirmed rate, replay, feedback, automatic completion, next, daily dedup:",rate,preview['title'])
-            p.locator('button.nav[data-id=listen]').click()
-            p.wait_for_selector('[data-filter=column]')
+            p.locator('button.nav[data-id=all]').click()
+            p.locator('[data-act=filter][data-id=视频]').click()
             assert p.locator('article').count()>=5
             assert not errors,errors
         finally:

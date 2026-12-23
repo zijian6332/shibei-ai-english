@@ -72,11 +72,10 @@ def check(root):
             clip=ClipBook(root)
             assert clip.entries[0]['s']==s.words()[0]['meaning'] and clip.entries[0]['context']
             print('media/word',s.words()[0]['word'],s.lookup("artificial")["meaning"])
+            assert not p.locator('.foldNote,#note,[data-act=note],[data-act=quote]').count()
+            # Existing note data and the legacy backend endpoint are still supported.
             for kind in ('学习记录','灵感'):
-                p.select_option('#kind',label=kind)
-                p.fill('#note','hello '+kind)
-                act('note')
-                wait("document.querySelector('#note').value===''")
+                p.evaluate("kind=>api('note',{id:current,text:'hello '+kind,kind})",kind)
                 data=next(s.NOTE_DIR.glob('*'+kind+'.md')).read_text('utf8')
                 assert 'hello '+kind in data and '本地媒体' in data
             act('back')

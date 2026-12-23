@@ -19,6 +19,7 @@ except ImportError:
 
 
 _KINDS = ("new", "retry", "review")
+STUDY_ORDERS = ("mixed", "review_first", "new_first")
 
 
 def _count(value, default=0):
@@ -51,7 +52,10 @@ class StudyQueue:
     """
 
     def __init__(self, words, states, record, retry_gap=4, known=None,
-                 excluded=None, memory_mode=None):
+                 excluded=None, memory_mode=None, *, study_order="review_first"):
+        if study_order not in STUDY_ORDERS:
+            raise ValueError("无效的出题顺序")
+        self.study_order = study_order
         if memory_mode is not None and memory_mode not in sch.MEMORY_MODES:
             raise ValueError("无效的复习方式")
         self.memory_mode = memory_mode
@@ -205,6 +209,12 @@ class StudyQueue:
                       if key in self._indices and key not in self.excluded
                       and _valid_target(target) and sch._is_new(self.states.get(key)))
 
+    def _fresh(self, key):
+        state = self.states.get(key)
+        return (key in self._indices and key not in self.excluded
+                and sch._is_new(state) and not _has_answer(state)
+                and key not in self.record["pending"] and not self._skip_known(key, state))
+
     def _next_new(self):
         n, start = len(self.words), self.cursor
         # 优先旧 cursor 后的词；尾部耗尽后补扫前缀，换序也不丢未学词。
@@ -212,11 +222,23 @@ class StudyQueue:
             for idx in indices:
                 w = self.words[idx]
                 key = w["w"]
-                st = self.states.get(key)
-                if (key not in self.excluded and sch._is_new(st)
-                        and key not in self.record["pending"]
-                        and not self._skip_known(key, st)):
+                if self._fresh(key):
                     return key, idx
+        return None
+
+    def _prefer_new(self):
+        # Restore interrupted new cards in the same order as VocabApp 1.5.3.
+        held = self.record.get("held_current")
+        for saved in [held, *self.record.get("policy_held", [])]:
+            if not saved or saved.get("kind") != "new":
+                continue
+            key = self._current_key(saved)
+            if self._fresh(key):
+                return self._select(key, "new", resume=saved is not held or saved.get("resume"))
+        candidate = self._next_new()
+        if candidate is not None:
+            key, self.cursor = candidate
+            return self._select(key, "new")
         return None
 
     def _park_policy_current(self):
@@ -264,7 +286,7 @@ class StudyQueue:
                 if item["w"]["w"] not in self.excluded]
 
     def next(self, now=None):
-        """取一题并保存 current；到期旧词优先，新词重试严格按计数间隔。"""
+        """混合模式只在答题成功后轮换，刷新和重启时恢复未答题。"""
         now = time.time() if now is None else now
         held = self.record.get("held_current")
         if isinstance(held, dict) and self._current_key(held) in self.excluded:
@@ -277,6 +299,13 @@ class StudyQueue:
         current = self._reuse_current(now)
         if current is not None and current["kind"] == "review":
             return current
+        if self.study_order != "review_first" and current is not None:
+            return current
+        if self.study_order == "new_first" or (
+                self.study_order == "mixed" and self.record.get("mix_new_next")):
+            fresh = self._prefer_new()
+            if fresh is not None:
+                return fresh
 
         reviews = self._reviews(now)
         if reviews:
@@ -348,6 +377,11 @@ class StudyQueue:
         after, _ = sch.apply_rating(before, rating, now,
                                     memory_mode=memory_mode or self.memory_mode)
         self.states[key] = after
+
+        if self.study_order == "mixed" and not first_new:
+            self.record["mix_new_next"] = True
+        else:
+            self.record.pop("mix_new_next", None)
 
         if first_new:
             self.record["new_count"] += 1

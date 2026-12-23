@@ -12,6 +12,9 @@
 .scSentence button svg{width:16px;height:16px;stroke-width:1.8}
 .scSentence .scSpace{flex:1}
 .scSentence .scMode,.scSentence .scPlay button{color:#526582;font-size:13px}
+.scSentence .scPlay [data-card-action=collect]{background:#f0f4ff;color:#3456d9}
+.scSentence .scPlay [data-card-action=collect]:hover:not(:disabled){background:#e0e9ff}
+.scSentence .scPlay [data-card-action=collect].saved{background:#e8f7f0;color:#14765b;opacity:1;cursor:default}
 .scSentence button[data-mode=grammar]{font-size:14px;font-weight:600}
 .scSentence .scQuote{margin:12px 0 3px;font:17px/1.65 "Segoe UI",sans-serif}
 .scSentence .scPlay,.scSentence .scMessage{margin-top:12px;font-size:14px;color:#536889}

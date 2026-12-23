@@ -1,6 +1,9 @@
 'use strict'
+function articleTools(x){
+ return btn('quiz','list-checks','阅读理解',x.id,'soft')+sourcePracticeButton(x.id)+star(x)+detailResources(x,false)
+}
 async function readArticle(x){
- modal('离线阅读','<h2>'+esc(x.title)+'</h2><small>'+esc(x.source)+' · '+esc(x.date)+'</small> '+printButton(x)+'<div id="localStory"></div>')
+ modal('离线阅读','<h2>'+esc(x.title)+'</h2><small>'+esc(x.source)+' · '+esc(x.date)+'</small><div id="localStory"></div>',null,null,articleTools(x))
  shibeiStudyText(dialog.querySelector('form h2'),{id:x.id,locator:{unit:'title'}})
  dialog.classList.add('reader','wideReader')
  dialog.addEventListener('close',()=>dialog.classList.remove('reader','wideReader'),{once:true})
@@ -12,8 +15,9 @@ async function storyReader(host,x,article=null){
  const {rows,label,blocks}=article||await api('reading/'+x.id)
  if(!host.isConnected)return
  const words=rows.reduce((n,s)=>n+s.split(/\s+/).length,0)
- host.innerHTML='<section class="panel storyText">'+bar('<h2>'+esc(label)+'</h2>','<div class="row"><small>'+words+' 词</small>'+btn('quiz','list-checks','阅读理解',x.id,'soft')+'</div>')+
+ host.innerHTML='<section class="panel storyText">'+bar('<h2>'+esc(label)+'</h2>','<small>'+words+' 词</small>')+
  '<div class="proseBody" lang="en"></div></section>'
+ refreshSourcePractice()
  const list=host.querySelector('.proseBody')
  const make=(tag,cls)=>{const n=document.createElement(tag);if(cls)n.className=cls;return n}
  function imageButton(run){
@@ -84,6 +88,7 @@ function readingWords(text){
 // The article and newspaper share the same study tools. Each supplies its own
 // original text and identifier so an edited headline never uses the article's offsets.
 function attachReadingTools(host,list,source){
+ markCollected(list)
  function open(frag,word,selection){
   const {row,params}=source(frag)
   const text=selection&&row.includes(selection)?selection:row

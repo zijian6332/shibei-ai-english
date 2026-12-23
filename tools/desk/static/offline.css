@@ -2,7 +2,7 @@
 .switch button{padding:6px 11px;color:#556078}.switch .selected{color:#1b47bf;background:white;font-weight:600;box-shadow:0 1px 4px #1329581f}
 .film{position:relative;overflow:hidden;border-radius:13px;background:#060810;container-type:inline-size}
 .film video::-webkit-media-controls-fullscreen-button{display:none!important}
-.film #captions{position:absolute;bottom:clamp(52px,8cqw,68px);left:3%;right:3%;text-align:center;pointer-events:none;color:white;line-height:1.4}
+.film #captions{position:absolute;bottom:clamp(68px,8cqw,76px);left:3%;right:3%;text-align:center;pointer-events:none;color:white;line-height:1.4}
 .film #caption,.film #translation{margin:0 auto;background:#080d1fd9;padding:5px 12px;width:fit-content;max-width:100%;border-radius:7px;letter-spacing:.01em;text-shadow:0 1px 3px #0007;color:#fff;font:550 clamp(15px,2.9cqw,27px)/1.3 "Segoe UI",sans-serif;text-wrap:balance}
 .film #translation{margin-top:3px;font-size:clamp(14px,2.2cqw,21px);color:#fff1bd}
 .film #caption:empty,.film #translation:empty{display:none}

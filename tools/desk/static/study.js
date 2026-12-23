@@ -12,11 +12,11 @@ function stopVoice(){
  recorder=stream=null
 }
 function studyBar(){
- return '<div class="row studybar">'+btn('step','skip-back','','-1','','上一句')+btn('replay','rotate-ccw','重听')+btn('step','skip-forward','','1','','下一句')+
- btn('loop','repeat-1','循环')+btn('shadow','mic','跟读')+btn('quote','bookmark','','','','摘录到笔记草稿')+
+ return '<div class="studybar"><div class="studyBarPlayback">'+btn('step','skip-back','','-1','','上一句')+btn('replay','rotate-ccw','重听')+btn('step','skip-forward','','1','','下一句')+
+ btn('loop','repeat-1','循环')+btn('shadow','mic','跟读')+
  '<select id="speed" aria-label="播放速度">'+opts(['0.6×','0.75×','0.9×','1×','1.25×','1.5×'],'1×')+'</select></div>'+
- '<div class="row studybar">'+btn('translate','languages','译当前句','','outline','发送当前句、标题和相邻字幕到 DeepSeek')+
- btn('grammar','book-open','语法分析','','soft')+btn('explain','sparkles','AI 讲解','','soft')+'</div><div id="shadow"></div>'
+ '<div class="studyBarTools">'+btn('translate','languages','译本句','','','发送当前句、标题和相邻字幕到 DeepSeek')+
+ btn('grammar','book-open','语法分析')+btn('explain','sparkles','AI 讲解')+'</div></div><div id="shadow"></div>'
 }
 function paintChinese(){
  if(!$('#translation'))return
@@ -161,11 +161,6 @@ async function recordVoice(p,el){
  }catch(e){stopVoice();if(el.isConnected)toast('录音未启动，请检查麦克风权限或设备')}
  finally{el.disabled=false}
 }
-function appendNote(text){
- const n=$('#note');n.closest('details').open=true
- n.value=(n.value.trim()?n.value.trim()+'\n\n':'')+text
- n.dispatchEvent(new Event('input'));n.scrollIntoView({block:'center'});n.focus()
-}
 function askAI(x,p){
  p?.pause()
  const index=lines.length?focusIndex(p):0
@@ -182,9 +177,7 @@ async function explain(el){
  try{
   const {result}=await api('lesson',{id:current,index,mode:'explain',unit:'sentence',question:q})
   if(!node.isConnected)return
-  node.innerHTML='<div class="analysisText">'+esc(result)+'</div>'+btn('saveAnswer','notebook-pen','加入笔记草稿','','soft')
-  node.dataset.note='**AI 讲解 · 待核对**'+(lines[index]?' '+fmt(lines[index][0]):'')+'\n\n'+q+'\n\n'+result
-  icons()
+  node.innerHTML='<div class="analysisText">'+esc(result)+'</div>'
  }catch(e){node.textContent=e.message}finally{el.disabled=false}
 }
 window.addEventListener('pagehide',stopVoice)

@@ -25,6 +25,7 @@
 !/tools/desk/static/*.svg
 !/tools/desk/static/*.ico
 !/tools/desk/static/LICENSE
+!/tools/desk/static/katex-LICENSE.txt
 !/tools/desktop/
 !/tools/desk/vocab_core/
 **/__pycache__/

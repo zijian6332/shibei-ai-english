@@ -51,6 +51,12 @@ def _context(text,word,occurrence):
     return '', '', '', ''
 
 
+def suggested_pos(raw,text,occurrence=1):
+    """A local hint for sorting dictionary candidates, never a saved judgment."""
+    tag,_,_,_=_context(text,raw.casefold(),occurrence)
+    return {'V':'v.','J':'adj.','N':'n.','R':'adv.'}.get(tag[:1],'')
+
+
 def base_form(raw,text='',occurrence=1,*,positions=()):
     """One pass only: a plural noun ending in -ings must not become a verb."""
     if not re.fullmatch(r"[A-Za-z][A-Za-z'’-]*",raw):

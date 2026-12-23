@@ -4,7 +4,7 @@
  const writes = new Map()
  const svg = name => name ? '<i data-lucide="'+name+'"></i>' : ''
  const btn = (a,icon,caption,cls='',title=caption,disabled=false) =>
-  '<button type="button" data-a="'+a+'" class="'+cls+'" title="'+esc(title)+'" aria-label="'+esc(title)+'"'+
+  '<button type="button" data-a="'+a+'" class="'+cls+'" title="'+esc(title)+'" aria-label="'+esc(caption||title)+'"'+
   (disabled?' disabled':'')+'>'+svg(icon)+esc(caption)+'</button>'
  const norm = t => String(t||'').trim().replace(/\s+/g,' ').toLowerCase()
  // Remember the display mode and respect previously saved custom definitions.
@@ -37,11 +37,12 @@
   const occurrence=Number(opts.occurrence)||1
   const key=preferenceKey(raw,text,occurrence)
   const here={id,word:raw,text,occurrence}
+  const track={...here,page,start,locator:opts.locator,track:true}
   const root=document.createElement('div')
   root.className='wordCard'
   host.replaceChildren(root)
   let dead=false,busy='',utterance=null,issue=''
-  let data,choice,formInfo,context,why
+  let data,choice,formInfo,context,why,panel='',history=[]
   const alive=()=>!dead&&root.parentNode===host
   const render=(html)=>{
    if(!alive())return
@@ -82,17 +83,20 @@
    const known=db.words.find(w=>norm(w.word)===norm(term))
    return known?.senses|| (known?.meaning?[{meaning:known.meaning,contexts:[known]}]:[])
   }
-  function entriesHere(term){
-   return senses(term).filter(s=>s.contexts?.some(c=>
-    text&&norm(c.text)===norm(text)&&Number(c.occurrence||1)===occurrence&&
+  function matchesHere(c){
+   return (data.context_ok===false?!c.text:text&&norm(c.text)===norm(text))&&
+    (!c.raw||norm(c.raw)===norm(raw))&&Number(c.occurrence||1)===occurrence&&
     (!c.media_id||c.media_id===id)&&(!page||c.page===page||!c.page&&(!c.video||c.video.endsWith('第 '+page+' 页')))&&
-    (c.start==null||Number(c.start)===Number(start))))
+    (c.start==null||Number(c.start)===Number(start))
+  }
+  function entriesHere(term){
+   return senses(term).filter(s=>s.contexts?.some(matchesHere))
   }
   const savedHere=term=>entriesHere(term).map(s=>s.meaning)
   function metadata(){
    if(norm(data.lemma)!==norm(choice.term))return {pos:'',ipa:''}
    const pos=choice.type==='ai'?data.context_pos:
-    choice.type==='one'?formInfo.defs.find(d=>d.value===choice.value)?.pos:data.pos
+    ['one','candidate'].includes(choice.type)?formInfo.defs.find(d=>d.value===choice.value)?.pos||data.pos:data.pos
    return {pos:pos||'',ipa:data.ipa||data.context_ipa||''}
   }
   function alreadySaved(){
@@ -106,6 +110,12 @@
   function setEntry(entry){
    data={...data,...entry}
    formInfo=definitions(data.meaning)
+   const {defs}=formInfo
+   // These are suggestions, never a confirmation. Save one visible sense,
+   // not a semicolon-separated dictionary dump.
+   formInfo.first=defs.find(d=>d.pos+d.text===data.suggested&&(!data.suggested_pos||d.pos===data.suggested_pos))||
+    defs.find(d=>d.pos===data.suggested_pos)||
+    defs.find(d=>d.pos+d.text===data.suggested)||defs[0]
   }
   function remember(c){
    try{localStorage.setItem(key,JSON.stringify({term:c.term,type:c.type}))}catch{}
@@ -114,7 +124,8 @@
    let meta
    try{meta=JSON.parse(localStorage.getItem(key))}catch{}
    const term=(data.choice&&meta?.type==='edit'&&meta.term)||data.lemma
-   const value=data.choice||savedHere(term).at(-1)||context||data.meaning
+   const value=data.choice||savedHere(term).at(-1)||context
+   if(!value)return {type:'candidate',term,value:formInfo.first?.value||''}
    const selected=data.choice&&meta?.type
    const single=formInfo.defs.some(d=>d.value===value)
    const type=selected==='edit'?'edit':selected==='one'&&single?'one':
@@ -122,10 +133,10 @@
    return {type,term,value}
   }
   function choose(type,value,term=data.lemma){
-   issue=''
+   issue='';panel=''
    const next=choice={type,term,value}
    draw()
-   if(!text||!value)return
+   if(!text||!value||data.context_ok===false)return
    // Serialize rapid clicks so an older reply cannot replace the last selection.
    const task=(writes.get(key)||Promise.resolve()).then(async()=>{
     try{
@@ -182,13 +193,15 @@
    const job=writes.get(key)
    try{
     await task
-    try{await load()}catch{issue='已收录，重新打开后可查看更新。'}
+    try{await load()}catch{issue='已加入生词本，重新打开后可查看更新。'}
+    if(data.pending)data.pending=data.pending.filter(c=>!matchesHere(c))
     if(alive()&&['missing','review'].includes(data.source)&&norm(data.lemma)===norm(current.term)){
      try{setEntry(await api('lookup',here))}catch{ /* The review book is already saved. */ }
     }
     window.reviewChanged?.('word')
-    if(alive()){shinePearl();toast('已收录 · '+current.term)}
-   }catch(e){issue='未能确认收录。'+e.message}
+    window.refreshSourcePractice?.()
+    if(alive()){shinePearl();toast('已加入生词本 · '+current.term)}
+   }catch(e){issue='未能确认是否已加入生词本。'+e.message}
    finally{
     if(writes.get(key)===job)writes.delete(key)
     busy='';if(alive())draw()
@@ -203,6 +216,41 @@
     (onAsk?btn('ask','message-circle-question','','small','问 AI'):'')+
     btn('close','x','','small','关闭卡片')+'</div>'
   }
+  function displayDef(d,selected=false){
+   const pressed=selected&&choice.type==='one'
+   return '<button type="button" class="def" data-def="'+d.index+'" title="选用这个释义" aria-pressed="'+pressed+
+    '"'+(busy?' disabled':'')+'>'+esc(d.text)+'</button>'
+  }
+  function historyRows(term){
+   const confirmed=senses(term).flatMap(s=>(s.contexts||[]).filter(c=>c.text||c.example)
+    .map(c=>({...c,gloss:s.meaning})))
+   return [...(data.pending||[]),...confirmed.reverse()]
+  }
+  function sentenceHtml(row){
+   const sample=row.text||row.example||'',token=norm(row.raw||choice.term)
+   let count=0,output='',last=0
+   for(const m of sample.matchAll(/[a-z]+(?:['’-][a-z]+)*/ig)){
+    if(norm(m[0])!==token||++count!==(row.occurrence||1))continue
+    output=esc(sample.slice(0,m.index))+'<mark>'+esc(m[0])+'</mark>'
+    last=m.index+m[0].length
+    break
+   }
+   return output+esc(sample.slice(last))
+  }
+  function historyHtml(){
+   return '<div class="wcExamples">'+history.map((row,i)=>{
+    const label=(row.video||'原文')+(row.start?' · '+fmt(row.start):'')
+    const source=row.media_id&&row.media_id!=='practice'?
+     btn('origin-'+i,'corner-up-left',label,'wcOrigin','回到出处 · '+label):
+     '<span class="subtle">'+esc(label)+'</span>'
+    return '<section><div lang="en">'+sentenceHtml(row)+'</div><div class="wcFoot">'+
+     (row.gloss?'<strong>'+esc(row.gloss)+'</strong>':'<span class="subtle">释义待确认</span>')+source+'</div></section>'
+   }).join('')+'</div>'
+  }
+  function more(name,label){
+   return '<button type="button" class="wcMore" data-a="'+name+'" aria-expanded="'+(panel===name)+'"'+
+    (busy?' disabled':'')+'>'+esc(label)+svg('chevron-down')+'</button>'
+  }
   function draw(){
    if(!alive())return
    const {term,value,type}=choice,ai=type==='ai',custom=type==='edit'
@@ -211,39 +259,54 @@
    const incomplete=ai&&data.incomplete
    const canAdd=ai&&['missing','review'].includes(data.source)&&!incomplete
    const personal=data.source==='personal'
-   const savedPos=data.source==='review'&&formInfo.defs.length===1?data.context_pos:''
    const {groups,defs}=formInfo
-   const meanings=(ai||custom||!defs.length)?
-    '<div class="wcSense">'+(ai||custom?'<span class="aiLabel">'+(ai?svg('sparkles')+'本句':'自定')+'</span>':'')+
-    (ai&&info.pos?'<span class="pos">'+esc(info.pos)+'</span>':'')+
-    '<strong>'+esc(value||'词典暂未收录，点「AI 语境义」查这个词。')+'</strong></div>':
-    groups.map(g=>'<div class="wcSense">'+(g.pos||savedPos?'<span class="pos">'+esc(g.pos||savedPos)+'</span>':'')+'<div>'+
-     g.items.map(d=>defs.length===1?'<strong>'+esc(d.text)+'</strong>':
-      '<button type="button" class="def" data-def="'+d.index+'" title="选用这个释义" aria-pressed="'+(type==='one'&&value===d.value)+'"'+(busy?' disabled':'')+'>'+esc(d.text)+'</button>').join('<span class="sep"> / </span>')+'</div></div>').join('')
-   const saveLabel=busy==='save'?'收录中':same?'已收录':prior.length?'更新收录':'收录'
-   const saveHint=same?'这个义项已收录，原句仅作例句':prior.length?'补充这个词的释义，仍只复习一个词':'收录到个人词书，句子可以单独收录'
+   const current=!ai&&!custom&&defs.find(d=>d.value===value)
+   const other=groups.map(g=>({...g,items:g.items.filter(d=>d!==current)})).filter(g=>g.items.length)
+   const pos=info.pos||(!current&&data.context_pos)||''
+   const label=ai?svg('sparkles')+'本句':custom?'自定':same?'已存':type==='one'?'已选':data.source==='review'?'旧义':'词典'
+   const caption=data.context_ok===false?'暂无词典义，请在完整原句中查词。':'词典暂未收录，点「AI 语境义」查这个词。'
+   const meanings='<div class="wcSense">'+(value?'<span class="'+(ai?'aiLabel':'wcLabel')+'">'+label+'</span>':'')+
+    (pos?'<span class="pos">'+esc(pos)+'</span>':'')+
+    (current&&defs.length>1?displayDef(current,true):
+     '<strong>'+esc(current?.text||value||caption)+'</strong>')+'</div>'
+   const pending=data.pending?.some(matchesHere)
+   const saveLabel=busy==='save'?'加入中…':same?'已加入生词本':prior.length?'补充释义':pending?'确认释义':'加入生词本'
+   const saveHint=same?'这个义项已在生词本中，原句仅作例句':pending?'确认本句释义，保留原复习排期':prior.length?'补充这个词的释义，仍只复习一个词':'加入生词本，原句仅作例句'
    const contextButton=canAdd?
     btn('add','book-plus',busy==='add'?'加入中…':'加入词库','tint','加入个人词库，暂不安排复习',!!busy):
-    ai&&!incomplete?btn('dict','book-open','词典义','tint','词典义',!!busy):
+    ai&&!incomplete?'':
     btn('ai','sparkles',busy==='ai'?'查询中…':incomplete?'补全信息':'AI 语境义','tint',
-     incomplete?'用 AI 补全缺少的词性或音标':'AI 语境义',!!busy||!text)
+     data.context_ok===false?'需要完整原句才能判断语境':incomplete?'用 AI 补全缺少的词性或音标':'AI 语境义',!!busy||!text||data.context_ok===false)
+   history=historyRows(term)
+   const tools=(other.length?more('meanings',ai||custom?'词典义':'其他释义'):'')+
+    (ai&&why?more('reason','释义说明'):'')+(history.length?more('examples','语境 '+history.length):'')
+   const detail=panel==='examples'?historyHtml():
+    panel==='meanings'?'<div class="wcOthers">'+other.map(g=>'<div class="wcAlt">'+
+     (g.pos?'<span class="wcAltPos">'+esc(g.pos)+'</span>':'')+'<div>'+g.items.map(d=>displayDef(d)).join('')+
+     '</div></div>').join('')+'</div>':''
    render(head()+'<div class="mean"><div class="mainmean">'+meanings+
     (personal?'<span class="bankStatus">'+svg('book-check')+'已加入个人词库</span>':'')+
     (norm(term)!==norm(raw)?'<div class="subtle">收录为 '+esc(term)+'</div>':'')+'</div></div>'+
-    (ai&&why?'<div class="note">'+esc(why)+'</div>':'')+
+    (tools?'<div class="wcTools">'+tools+'</div>':'')+detail+
+    (ai&&why?'<div class="note"'+(panel==='reason'?'':' hidden')+'>'+esc(why)+'</div>':'')+
+    (data.history_error?'<div class="wcError">未能载入或记录语境。</div>':'')+
     (issue?'<div class="wcError" role="status">'+esc(issue)+'</div>':'')+
     '<div class="actions">'+contextButton+
     (onSentence?btn('sentence','text-select','看整句','plain'):'')+
-    '<div class="wcSpacer"></div>'+btn('save',same?'bookmark-check':'bookmark',saveLabel,same?'saved':'primary',value?saveHint:'请先获取释义',!!busy||same||!value)+'</div>'+
-    (custom&&data.meaning?'<div class="revert">'+btn('dict','','恢复词典义','small','恢复词典义',!!busy)+'</div>':''))
+    '<div class="wcSpacer"></div>'+btn('save',same?'check':'plus',saveLabel,same?'saved':'tint',value?saveHint:'请先获取释义',!!busy||same||!value)+'</div>')
   }
   root.onclick=e=>{
    const b=e.target.closest('button')
    if(!b||b.disabled||extra?.contains(b))return
    if(b.dataset.def!==undefined){
     const v=formInfo.defs[+b.dataset.def].value
-    if(choice.type==='one'&&choice.value===v)choose('dict',data.meaning)
-    else choose('one',v)
+    choose('one',v)
+    return
+   }
+   if(b.dataset.a?.startsWith('origin-')){
+    const row=history[+b.dataset.a.slice(7)]
+    opts.onClose?.()
+    locateSource({id:row.media_id,text:row.text||row.example,page:row.page,start:row.start,locator:row.locator})
     return
    }
    switch(b.dataset.a){
@@ -254,14 +317,15 @@
     case 'save':save();break
     case 'ai':aiSense();break
     case 'add':addToDictionary();break
-    case 'dict':choose('dict',data.meaning);break
+    case 'meanings':case 'reason':case 'examples':
+     panel=panel===b.dataset.a?'':b.dataset.a;draw();break
    }
   }
   async function init(){
    try{
     const pending=writes.get(key)
     if(pending)await pending
-    const response=await (!pending&&opts.lookup||api('lookup',{word:raw,text,occurrence}))
+    const response=await (!pending&&opts.lookup||api('lookup',track))
     if(!alive())return
     setEntry({...response,lemma:response.lemma||raw,meaning:response.meaning||''})
     context=data.context||''

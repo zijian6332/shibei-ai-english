@@ -40,7 +40,7 @@ def wait_until(url):
     raise TimeoutError(url)
 
 
-def check_dock(pid,mini,db):
+def check_dock(pid,mini,db,main):
     """Exercise genuine Windows move/hover events without moving the user's pointer."""
     ui=ctypes.windll.user32
     ui.SetThreadDpiAwarenessContext.restype=ctypes.c_void_p
@@ -66,7 +66,18 @@ def check_dock(pid,mini,db):
         return r.left,r.top,r.right-r.left,r.bottom-r.top
     def fingerprint():
         with sqlite3.connect(db) as c:
-            return c.execute("select count(*) from vocab_log").fetchone(),c.execute("select progress from vocab_progress").fetchone()
+            progress=json.loads(c.execute("select progress from vocab_progress").fetchone()[0])
+            progress.pop('shibei_review',None)
+            return c.execute("select count(*) from vocab_log").fetchone(),progress
+    def set_auto_hide(enabled):
+        main.locator('#sidebar [data-act=settings]').click()
+        main.locator('#dialog [data-act=reviewSettings]').click()
+        box=main.locator('.rvSettings [name=auto_hide]')
+        assert box.is_checked()!=enabled
+        box.set_checked(enabled)
+        main.locator('#dialog button[type=submit]').click()
+        main.locator('#dialog').wait_for(state='hidden')
+        mini.wait_for_timeout(200)
     try:
         ui.EnumWindows(collect,0)
         card=windows['拾贝 · 复习']
@@ -75,28 +86,35 @@ def check_dock(pid,mini,db):
         scale=ui.GetDpiForWindow(card)/96
         px=lambda n:round(n*scale)
         assert bounds(card)[2:]==(px(356),px(196)),bounds(card)
-        assert visible(reader) and visible(card)
-        assert mini.evaluate("document.documentElement.scrollHeight<=innerHeight && document.querySelector('.rv-mini kbd').offsetWidth>0")
-        mini.locator('[data-r=pin]').click()
-        mini.locator('[data-r=pin].pinned').wait_for()
+        assert visible(reader)
+        assert mini.evaluate("document.documentElement.scrollHeight<=innerHeight && document.querySelector('.rv-mini [data-r=next]').offsetWidth>0")
+        set_auto_hide(False)
         # CDP clicks do not physically move the pointer into this invisible card.
         # Explicitly reopen, then leave it pinned longer than the initial grace period.
         mini.evaluate("window.chrome.webview.postMessage('mini')")
         wait(lambda:visible(card),'show pinned card')
-        assert not mini.locator('[data-r=wide],.miniBar img,.miniBar>svg').count()
-        assert mini.locator('.miniBar').inner_text().strip().startswith('单词')
+        assert not mini.locator('[data-r=wide],[data-r=fold],.miniBar img,.miniBar>svg').count()
+        assert mini.locator('.miniBar button').count()==1
+        assert mini.locator('.miniBar [data-r=close]').is_visible()
+        assert mini.locator('.rvMiniStatus').inner_text().strip()
         assert bounds(card)[2:]==(px(356),px(196))
         work=wt.RECT()
         assert ui.SystemParametersInfoW(48,0,ctypes.byref(work),0)
         left,top=work.left,work.top
         right,bottom=work.right-px(356),work.bottom-px(196)
         cx,cy=(left+right)//2,(top+bottom)//2
+        def inside(hwnd):
+            x,y,w,h=bounds(hwnd)
+            return left<=x and top<=y and x+w<=work.right and y+h<=work.bottom
         def move(x,y):
             ui.SendMessageW(card,0x0231,0,0) # WM_ENTERSIZEMOVE
             assert ui.SetWindowPos(card,0,x,y,0,0,0x15)
+            assert inside(card),('during drag',bounds(card))
             ui.SendMessageW(card,0x0232,0,0) # WM_EXITSIZEMOVE
         for x,y,a,b in [(cx,cy,cx,cy),(left+3,cy,left,cy),(cx,top+3,cx,top),
-                        (cx,bottom-3,cx,bottom),(right-3,cy,right,cy)]:
+                        (cx,bottom-3,cx,bottom),(right-3,cy,right,cy),
+                        (left-px(500),cy,left,cy),(cx,top-px(500),cx,top),
+                        (cx,bottom+px(500),cx,bottom),(right+px(500),cy,right,cy)]:
             move(x,y)
             assert bounds(card)[:2]==(a,b),(bounds(card),a,b)
         pt=wt.POINT()
@@ -106,36 +124,107 @@ def check_dock(pid,mini,db):
         assert visible(card),'pin'
         state=fingerprint()
         meaning=mini.locator('.rvMeaning').text_content()
-        mini.locator('[data-r=pin]').click()
+        set_auto_hide(True)
         wait(lambda:not visible(card),'leave card')
         wait(lambda:ui.EnumWindows(collect,0) and visible(windows.get('拾贝 · 贴边',0)),'tab shown')
         tab=windows['拾贝 · 贴边']
         assert visible(tab) and visible(reader)
-        assert bounds(tab)[2:]==(px(44),px(44)),bounds(tab)
-        # Drag the tile by its center. All mouse messages target the test HWND.
+        assert bounds(tab)[2:]==(px(10),px(64)),bounds(tab)
+        # Drag the strip by its center. All mouse messages target the test HWND.
         def point(x,y):return (x&65535)|((y&65535)<<16)
-        x,y,_,_=bounds(tab)
-        t=px(22)
-        dx=px(80) if x==left else -px(80)
+        x,y,w,h=bounds(tab)
+        tx,ty=w//2,h//2
         dy=-px(40)
-        ui.SendMessageW(tab,0x201,1,point(t,t))
-        ui.SendMessageW(tab,0x200,1,point(t+dx,t+dy))
-        ui.SendMessageW(tab,0x202,0,point(t,t))
+        ui.SendMessageW(tab,0x201,1,point(tx,ty))
+        ui.SendMessageW(tab,0x200,1,point(tx,ty+dy))
+        assert inside(tab)
+        ui.SendMessageW(tab,0x202,0,point(tx,ty))
         time.sleep(.48)
-        assert visible(tab) and bounds(tab)[:2]==(x+dx,y+dy),(x,y,bounds(tab))
+        assert visible(tab) and bounds(tab)[:2]==(x,y+dy),(x,y,bounds(tab))
+        # Attempt to drag the collapsed handle beyond the display while held.
+        ui.SendMessageW(tab,0x201,1,point(tx,ty))
+        outside=px(-1000 if x==left else 1000)
+        ui.SendMessageW(tab,0x200,1,point(tx+outside,ty-px(1000)))
+        assert inside(tab),('collapsed drag',bounds(tab))
+        ui.SendMessageW(tab,0x202,0,point(tx,ty))
+        assert inside(tab)
+        saved_strip=bounds(tab)
         before=ui.GetForegroundWindow()
-        ui.SendMessageW(tab,0x02A1,0,point(t,t)) # WM_MOUSEHOVER
+        time.sleep(.12)
+        ui.SendMessageW(tab,0x02A1,0,point(tx,ty)) # WM_MOUSEHOVER
         wait(lambda:visible(card) and not visible(tab),'hover edge')
+        assert inside(card)
         assert ui.GetForegroundWindow()!=card or before==card,'hover stole focus'
         assert visible(reader) and mini.locator('.rvMeaning').text_content()==meaning
         wait(lambda:not visible(card) and visible(tab),'fold again')
-        assert bounds(tab)[:2]==(x+dx,y+dy)
+        assert bounds(tab)==saved_strip
         assert ui.GetForegroundWindow()!=tab,'tab stole focus'
         assert state==fingerprint(),'mouse movement wrote a review'
-        ui.SendMessageW(tab,0x201,1,point(t,t))
-        ui.SendMessageW(tab,0x202,0,point(t,t))
+        ui.SendMessageW(tab,0x201,1,point(tx,ty))
+        ui.SendMessageW(tab,0x202,0,point(tx,ty))
         wait(lambda:visible(card),'reopen')
-        print('PASS 4 edges, 356x196 card, pin, 44x44 shell drag, hover, click, same answer and unchanged review history',scale)
+        set_auto_hide(False)
+        def region_size():
+            rect=wt.RECT()
+            if ui.GetWindowRgnBox(card,ctypes.byref(rect))==0:
+                return None
+            return rect.right-rect.left,rect.bottom-rect.top
+        def visible_snapshot():
+            found=[]
+            @ctypes.WINFUNCTYPE(wt.BOOL,wt.HWND,wt.LPARAM)
+            def find(hwnd,_):
+                title=ctypes.create_unicode_buffer(128)
+                ui.GetWindowTextW(hwnd,title,128)
+                if title.value=='拾贝 · 动画画面' and visible(hwnd):
+                    found.append(hwnd)
+                return True
+            ui.EnumChildWindows(card,find,0)
+            return bool(found)
+        def sample_transition(expanding):
+            complete=bounds(card)
+            frames=set()
+            snapshot_seen=False
+            deadline=time.monotonic()+3
+            while time.monotonic()<deadline:
+                if visible(card):
+                    extent=region_size()
+                    assert bounds(card)==complete,'animation resized the actual card'
+                    if extent and extent!=complete[2:] and min(extent)>0:
+                        frames.add(extent)
+                        snapshot_seen=snapshot_seen or visible_snapshot()
+                    elif expanding and frames and extent==complete[2:]:
+                        break
+                elif not expanding and visible(tab):
+                    break
+                time.sleep(.008)
+            assert len(frames)>=2,('no intermediate native animation frames',expanding,frames)
+            assert snapshot_seen,('the captured card overlay was not visible during animation',expanding)
+            return len(frames)
+        samples=[]
+        for y,edge_y in [(top,top),(bottom,work.bottom-px(10))]:
+            move(cx,y)
+            mini.evaluate("window.chrome.webview.postMessage('mini:fold')")
+            samples.append(sample_transition(False))
+            wait(lambda:visible(tab) and not visible(card),'horizontal strip')
+            assert bounds(tab)[1]==edge_y and bounds(tab)[2:]==(px(64),px(10)),bounds(tab)
+            assert inside(tab)
+            tx,ty=px(32),px(5)
+            ui.SendMessageW(tab,0x201,1,point(tx,ty))
+            ui.SendMessageW(tab,0x202,0,point(tx,ty))
+            samples.append(sample_transition(True))
+            wait(lambda:visible(card),'reopen horizontal')
+            assert inside(card)
+        # Reopen during a collapse; the mounted card must finish at full size.
+        mini.evaluate("window.chrome.webview.postMessage('mini:fold')")
+        wait(lambda:visible(card) and region_size() not in (None,bounds(card)[2:]),'collapse in progress')
+        mini.evaluate("window.chrome.webview.postMessage('mini')")
+        wait(lambda:visible(card) and not visible(tab) and region_size()==bounds(card)[2:],
+             'reversed transition')
+        print('PASS captured card scaled through intermediate frames, collapse/expand/reversal',samples)
+        move(cx,cy)
+        set_auto_hide(True)
+        assert state==fingerprint(),'folding or dragging wrote a review'
+        print('PASS 4 edges, live drag clamping, 356x196 card, 10x64 strip, hover, click, same answer and unchanged review history',scale)
     finally:
         ui.SetThreadDpiAwarenessContext(ctypes.c_void_p(prev))
 
@@ -158,6 +247,7 @@ def test(ctx,shots,pid,db):
             page.wait_for_timeout(220)
             page.screenshot(path=shots/(name+'.png'))
     loc('.hero').wait_for()
+    check_sidebar(main,pid)
     assert not loc('#homeReview, .nav[data-id=review], #sidebar [data-act=mini], .rvWord').count()
     assert loc('header #reviewEntry').is_visible()
     shot('01-today')
@@ -172,17 +262,23 @@ def test(ctx,shots,pid,db):
     assert not m('[data-r=flip]').count()
     shot('02-front',mini)
     mini.keyboard.press('m')
-    m('[data-r=undo]').wait_for()
+    m('[data-r=next]').wait_for()
+    assert not m('[data-r=undo]').count()
     shot('02-mini',mini)
-    check_dock(pid,mini,db)
+    loc('.nav[data-id=saved]').click()
+    loc('.savedWord').first.wait_for()
+    check_dock(pid,mini,db,main)
     mini.keyboard.press('Control+z')
     m('[data-r="answer:known"]').wait_for()
     assert m('.rvWord').inner_text()==word
-    m('[data-r=menu]').click()
-    m('[data-r=books]').wait_for()
-    shot('02-more',mini)
-    m('[data-r=menu]').click()
+    shot('02-words')
+    loc('#sidebar [data-act=settings]').click()
+    loc('#dialog [data-act=reviewSettings]').click()
+    loc('.rvSettings').wait_for()
+    shot('02-settings')
+    main.keyboard.press('Escape')
     assert m('.rvWord').inner_text()==word
+    loc('.nav[data-id=today]').click()
     print('PASS header entry, compact word, answer and undo')
     main.evaluate('k=>detail(byId(k),false)',VIDEO)
     eventually('document.querySelector("video").readyState>0')
@@ -197,7 +293,7 @@ def test(ctx,shots,pid,db):
     loc('.scUnit').filter(has_text='that people').click()
     assert loc('.scSyntax .aim').first.inner_text()=='tools'
     loc('[data-card-action=collect]').click()
-    loc('[data-card-action=collect]').filter(has_text='已收录').wait_for()
+    loc('[data-card-action=collect]').filter(has_text='已加入句子本').wait_for()
     shot('03-grammar')
     main.keyboard.press('Escape')
     loc('#c3 [data-act=seek]').click()
@@ -220,29 +316,149 @@ def test(ctx,shots,pid,db):
     endpoint=main.evaluate("document.querySelector('video').currentTime")
     assert 17.7<endpoint<17.9,endpoint
     print('PASS local video, word save, grammar arrow and collection, keyboard and sentence stop',endpoint)
-    loc('header #reviewEntry').click()
-    m('[data-r=sentence]').click()
-    m('[data-r=hint]').wait_for()
-    assert mini.evaluate('[innerWidth,innerHeight]')==[356,196]
-    shot('04-sentence',mini)
-    m('[data-r=hint]').click()
-    m('[data-r="pick:3"]').click()
-    m('[data-r=correct]').click()
-    m('[data-r=correct]').filter(has_text='改回答对').wait_for()
-    m('[data-r=undo]').click()
-    m('[data-r=hint]').wait_for()
-    m('.rvSource').click()
+    loc('.nav[data-id=saved]').click()
+    loc('.savedTabs [data-r=sentences]').click()
+    loc('.savedText').filter(has_text='At Forethought').wait_for()
+    assert not m('[data-r=sentence], [data-r=browse], [data-r=pin]').count()
+    shot('04-sentence')
+    loc('.savedSentence [data-r="analyze:0"]').click()
+    loc('.scPopup .scUnit').first.wait_for()
+    main.keyboard.press('Escape')
+    loc('.savedSentence .rvSource').click()
     loc('#c3').wait_for()
     eventually("Math.abs(document.querySelector('video').currentTime-11.662)<.1")
-    print('PASS grammar grade, correction, undo, source jump from mini')
+    print('PASS saved sentence, cached grammar, source jump from library')
     loc('[data-act=quiz]').first.click()
     loc('[data-quiz=start]').wait_for()
     loc('[data-quiz=close]').click()
     assert not errors,errors
 
 
-def run(folder,backup,shots):
+def check_sidebar(page,pid):
+    """Exercise the title bar button at the same point in both layouts."""
+    ui=ctypes.windll.user32
+    ui.SetThreadDpiAwarenessContext.restype=ctypes.c_void_p
+    previous=ui.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))
+    handles={}
+    @ctypes.WINFUNCTYPE(wt.BOOL,wt.HWND,wt.LPARAM)
+    def collect(hwnd,_):
+        owner=wt.DWORD()
+        ui.GetWindowThreadProcessId(hwnd,ctypes.byref(owner))
+        if owner.value==pid and ui.IsWindowVisible(hwnd):
+            title=ctypes.create_unicode_buffer(128)
+            ui.GetWindowTextW(hwnd,title,128)
+            handles[title.value]=hwnd
+        return True
+    try:
+        page.locator('html.nativeSidebar').wait_for()
+        ui.EnumWindows(collect,0)
+        hwnd=handles['拾贝 · AI 英语学习中心']
+        button=handles['侧栏切换']
+        origin=wt.POINT()
+        ui.ClientToScreen(hwnd,ctypes.byref(origin))
+        scale=ui.GetDpiForWindow(hwnd)/96
+        def point(x):
+            return (round(origin.x+x*scale)&65535)|((round(origin.y-14*scale)&65535)<<16)
+        assert ui.SendMessageW(hwnd,0x84,0,point(212))==2  # HTCAPTION
+        assert ui.GetWindow(button,4)==hwnd # GW_OWNER
+        initial=wt.RECT()
+        ui.GetWindowRect(button,ctypes.byref(initial))
+        box=(initial.left,initial.top,initial.right,initial.bottom)
+        centre=(initial.right-initial.left)//2|(((initial.bottom-initial.top)//2)<<16)
+        hint_title='展开/收起侧栏 · Ctrl+Shift+S'
+        def find_hint():
+            handles.clear()
+            ui.EnumWindows(collect,0)
+            return handles.get(hint_title)
+        assert not find_hint()
+        # This app is transparent for isolation, and Windows may send
+        # WM_MOUSELEAVE as the real pointer is elsewhere. The separate native
+        # caption test exercises the hover timer without moving that pointer.
+        page.emulate_media(reduced_motion='no-preference')
+        for expanded in ('false','true'):
+            ui.SendMessageW(button,0x0200,0,centre) # hover
+            ui.SendMessageW(button,0x0201,1,centre) # press
+            assert not find_hint()
+            assert page.locator('#toggle').get_attribute('aria-expanded')!=expanded
+            start_width=page.evaluate("""() => {
+              const root=document.documentElement, side=document.querySelector('#sidebar');
+              window.sidebarTestWidths=[];
+              window.sidebarTestDone=false;
+              const observe=new MutationObserver(()=>{
+                if(!root.classList.contains('sidebarMotion'))return;
+                observe.disconnect();
+                function sample(){
+                  window.sidebarTestWidths.push(side.getBoundingClientRect().width);
+                  if(root.classList.contains('sidebarMotion'))requestAnimationFrame(sample);
+                  else window.sidebarTestDone=true;
+                }
+                requestAnimationFrame(sample);
+              });
+              observe.observe(root,{attributes:true,attributeFilter:['class']});
+              return side.getBoundingClientRect().width;
+            }""")
+            ui.SendMessageW(button,0x0202,0,centre) # release activates
+            page.wait_for_function("state=>document.querySelector('#toggle').getAttribute('aria-expanded')===state",arg=expanded)
+            page.wait_for_function("()=>window.sidebarTestDone")
+            widths=page.evaluate("()=>window.sidebarTestWidths")
+            low,high=sorted([start_width,widths[-1]])
+            assert any(low+2<w<high-2 for w in widths), widths
+            ui.GetWindowRect(button,ctypes.byref(initial))
+            assert box==(initial.left,initial.top,initial.right,initial.bottom)
+            assert page.locator('#pearlLogo').is_visible()
+            if expanded=='false':
+                page.reload()
+                page.locator('html.nativeSidebar.compactSide .hero').wait_for()
+        for expanded in ('false','true'):
+            page.keyboard.press('Control+Shift+s')
+            page.wait_for_function("state=>document.querySelector('#toggle').getAttribute('aria-expanded')===state",arg=expanded)
+            page.wait_for_function("()=>!document.documentElement.classList.contains('sidebarMotion')")
+        print('PASS title bar press/release, animated intermediate widths, shortcut, hint closed on press and reload')
+    finally:
+        ui.SetThreadDpiAwarenessContext(ctypes.c_void_p(previous))
+
+
+def long_sentence(ctx,shots,pid,db):
+    """Collect a real three-cue sentence, then look it up in the main window."""
+    errors=[]
+    ctx.on('weberror',lambda e:errors.append(str(e.error)))
+    main=ctx.pages[0] if ctx.pages else ctx.wait_for_event('page')
+    main.set_default_timeout(13000)
+    main.locator('.hero').wait_for()
+    main.evaluate('k=>detail(byId(k),false)',VIDEO)
+    line=main.locator('.cue').filter(has_text='To make a learning machine').first
+    line.locator('[data-act=grammar]').click()
+    main.locator('.scUnit').filter(has_text='that are good at learning').click()
+    main.locator('[data-card-action=collect]').click()
+    main.locator('[data-card-action=collect]').filter(has_text='已加入句子本').wait_for()
+    main.keyboard.press('Escape')
+    main.locator('.nav[data-id=saved]').click()
+    main.locator('.savedTabs [data-r=sentences]').click()
+    line=main.locator('.savedText')
+    assert len(line.inner_text().split())==34
+    main.locator('#search').fill('the human brain')
+    main.locator('.savedText').filter(has_text='learning machine').wait_for()
+    if shots:
+        shots.mkdir(exist_ok=True,parents=True)
+        main.screenshot(path=shots/'collected.png')
+    line.locator('.readWord').filter(has_text='brain').click()
+    main.locator('.scPopup[aria-label="查词"]').wait_for()
+    main.keyboard.press('Escape')
+    main.locator('.savedSentence [data-r="analyze:0"]').click()
+    main.locator('.scPopup .scUnit').filter(has_text='that are good at learning').click()
+    assert main.locator('.scSyntax .aim').first.inner_text()=='other things'
+    if shots:main.screenshot(path=shots/'analysis.png')
+    main.keyboard.press('Escape')
+    main.locator('.savedSentence .rvSource').click()
+    main.wait_for_function("Math.abs(document.querySelector('video')?.currentTime-19.663)<.1")
+    assert not errors,errors
+    print('PASS 34-word sentence, lookup, cached syntax and jump to 19.663 s')
+
+
+def run(folder,backup,shots,exercise=test):
     shutil.copyfile(backup/'desk.sqlite',folder/'desk.sqlite')
+    if (backup/'personal-words.json').exists():
+        shutil.copyfile(backup/'personal-words.json',folder/'personal.json')
     port,cdp=free(),free()
     assert port!=cdp and port!=18764
     base=f'http://127.0.0.1:{port}'
@@ -265,7 +481,7 @@ def run(folder,backup,shots):
         with sync_playwright() as pw:
             print(json.loads(wait_until(debug+'/json/version'))['Browser'])
             browser=pw.chromium.connect_over_cdp(debug)
-            test(browser.contexts[0],shots,app.pid,folder/'learn.sqlite')
+            exercise(browser.contexts[0],shots,app.pid,folder/'learn.sqlite')
         with sqlite3.connect(folder/'learn.sqlite') as c:
             assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
             assert c.execute('SELECT count(*) FROM sentence_cards').fetchone()[0]==1
@@ -282,6 +498,7 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('backup',type=Path)
     parser.add_argument('--screenshots',type=Path)
+    parser.add_argument('--long-sentence',action='store_true')
     args=parser.parse_args()
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
-        run(Path(folder),args.backup.resolve(),args.screenshots)
+        run(Path(folder),args.backup.resolve(),args.screenshots,long_sentence if args.long_sentence else test)

@@ -43,7 +43,7 @@ time{position:absolute;left:0;top:1mm;font-size:9pt;color:#365582;font-variant-n
 def article_html(item):
     article = reader.reading(item)
     if article['label'] != '英文正文':
-        raise ValueError('未取得完整正文，无法制作讲义。请先获取正文。')
+        raise ValueError('未取得完整正文，无法生成文稿。请先获取正文。')
     tags = {'h1':'h2', 'h2':'h2', 'h3':'h3', 'h4':'h3', 'h5':'h3', 'h6':'h3',
             'blockquote':'blockquote', 'pre':'pre', 'row':'pre', 'ul':'li', 'ol':'li'}
     result = []
@@ -80,7 +80,7 @@ def transcript_html(rows, translations):
     if translations is not None:
         if len(rows)!=len(translations) or any(abs(a-x)>.05 or abs(b-y)>.05
                  for (a,b,_),(x,y,_) in zip(rows,translations)):
-            raise ValueError('中文字幕与英文时间不匹配，请改用英文讲义。')
+            raise ValueError('中文字幕与英文时间不匹配，请改用英文文稿。')
     result = []
     for i,(start,_,line) in enumerate(rows):
         minutes,seconds = divmod(int(start),60)

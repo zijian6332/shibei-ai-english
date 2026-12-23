@@ -147,7 +147,7 @@ namespace Shibei {
                 return;
             }
             if (command == "exit") { Quit(); return; }
-            if (command == "toggle" && mini.Visible) { mini.Retract(); return; }
+            if (command == "toggle" && mini.MiniWantsOpen) { mini.Retract(); return; }
             if (command == "mini" || command == "toggle") {
                 mini.Open("mini");
             } else {

@@ -35,13 +35,24 @@ GUIDE = """帮英语学习者读论文。只回答 question 中与论文有关�
 正文不写页码、引用编号或 Markdown，程序会另加页码。为每个关键结论给出证据，最多 4 条。page 必须是摘录所标的 PDF 页号，选区属于 current_page。quote 逐字复制支持回答的短语或句子（原语言、连续 12 至 200 个字符，不加省略号）。没有证据时说明缺什么，evidence 填空数组。"""
 
 
+FORMULA_GUIDE = r"""
+你在给第一次读这篇论文的学生讲公式。selection 是 PDF 自动转写的 LaTeX，可能有误。结合前后文，尤其是紧随公式的变量定义，分清上下标与乘法。转写可疑或定义缺失时指出疑点，不补造。遵守上面的证据要求，公式问答改用以下 JSON 对象：
+{"answer":"一句话讲清用途","example":["情境和假设","一个短算式","结果意味着什么"],"table":[["指标一","指标二"],["数值","数值"],["数值","数值"]],"symbols":"结合本篇论文解释关键符号","evidence":[{"page":3,"quote":"连续原文"}]}
+answer 先用大白话直接回答，讲明谁在学习什么，尽量不堆术语。用户有具体问题时先答该问题。
+example 以“假设”开头，把论文任务变成读者能想象的情境，给对象起名，讲具体行为，别只说样本或胜者。数字是教学假设，不能说成实验结果。代入简单数字，写关键中间值，算到最终量并检查算术。每个数用一句大白话说清含义。若是偏好损失，举两个具体方案 A 和 B，先说人为何选 A，再把模型给两者的分数对调。对比两次模型认为 A 更好的概率（百分数）和单对损失，讲清打反分为什么罚得重。区分有方向的分差和绝对值。若不适合计算就用具体情境。若依据不足可留空数组。
+table 必填，二维数组，第一行为简短表头，接下来每行是一组具体数字，最多 5 列。table 将插在 example 第一句之后，文字不重复表格。无数字可对比时填空数组。
+例如成对偏好损失，表头用 ["A 得分","B 得分","A 减 B","人选 A 的预测概率","单对损失"]，两行分别给打分正确和打反的具体数值，概率写成百分数。example 第一句说清 A 具体做成了什么，B 在哪一步失败，所以人选 A。接下来用一个短算式示范如何从第一行的分差算到损失，用一句话说为什么打反罚得重、整条公式如何把多对结果合起来。不要复述格式要求。
+symbols 用一两句把论文中的符号对应到刚才的例子，尤其解释容易混淆的下标，不重复前文。各字段不写小标题，总计约 250 字。
+除原文证据外，所有数学变量和算式用一对 $ 包裹的标准 LaTeX，例 $r_{\\theta}$、$y_w$，JSON 中反斜杠必须双写。数学模式内不写中文，百分号用 \\%。用短算式。仅举例允许用假设的数字，证据只引论文中的方法和符号定义。"""
+
+
 def _tokens(text):
     text = text.casefold()
     yield from re.findall(r'[a-z][a-z0-9]{1,40}', text)
     yield from re.findall(r'(?=([\u4e00-\u9fff]{2}))', text)
 
 
-def _excerpts(texts, page, question, selection, history, context, sections=()):
+def _excerpts(texts, page, question, selection, history, context, sections=(), formula=False):
     focus = ' '.join((context or selection).split())
     terms = {}
     for source, weight in [(turn['question'], .25) for turn in history] + [(question, 1)]:
@@ -116,6 +127,13 @@ def _excerpts(texts, page, question, selection, history, context, sections=()):
 
     ranked = sorted(pieces, key=score, reverse=True)
     out = [focused] if focused else []
+    # Page-bottom equations often define their symbols on the next page.
+    if formula and focused and page < len(texts) and focus:
+        tail = ' '.join(texts[page-1].split())
+        following = ' '.join(texts[page].split())
+        if (_normalize(focus) in _normalize(tail[-len(focus)-180:]) and
+                re.match(r'^(?:\d{1,4} )?(?:where|here|in which|with|let|denote)\b', following, re.I)):
+            out.append(dict(page=page+1, text=following[:900]))
     counts = Counter(s['page'] for s in out)
     for n, _, text, _ in ranked:
         if counts[n] >= 2 or any(text == s['text'] and (n == s['page'] or n not in requested) for s in out):
@@ -172,10 +190,26 @@ def _checked(raw, payload, texts):
             evidence.append(source)
         if n not in pages:
             pages.append(n)
-    return dict(answer=value['answer'].strip(), pages=pages, evidence=evidence)
+    result = dict(answer=value['answer'].strip(), pages=pages, evidence=evidence)
+    if payload.get('formula'):
+        result['formula'] = True
+        example = value.get('example', [])
+        if isinstance(example, str):
+            example = example.splitlines()
+        if isinstance(example, list) and all(isinstance(t, str) for t in example):
+            result['example'] = [t.strip() for t in example if t.strip()]
+        if isinstance(value.get('symbols'), str):
+            result['symbols'] = value['symbols'].strip()
+        table = value.get('table')
+        if (result.get('example') and isinstance(table, list) and 2 <= len(table) <= 5
+                and all(isinstance(row, list) and 2 <= len(row) == len(table[0]) <= 5
+                        and all(type(cell) in (str, int, float) and len(str(cell)) <= 80
+                                for cell in row) for row in table)):
+            result['table'] = [[str(cell) for cell in row] for row in table]
+    return result
 
 
-def answer(title, texts, page, question, selection='', history=None, context='', sections=()):
+def answer(title, texts, page, question, selection='', history=None, context='', sections=(), formula=False):
     if type(page) is not int or not 1 <= page <= len(texts):
         raise ValueError('请先打开有效的论文页。')
     if not isinstance(question, str) or not question.strip() or len(question) > 600:
@@ -186,10 +220,15 @@ def answer(title, texts, page, question, selection='', history=None, context='',
     if isinstance(history, list):
         for turn in history[-2:]:
             if isinstance(turn, dict) and all(isinstance(turn.get(k), str) for k in ('question', 'answer')):
-                turns.append(dict(question=turn['question'][:240], answer=turn['answer'][:400]))
+                parts = [turn['answer']]
+                if turn.get('formula') and isinstance(turn.get('example'), list):
+                    if turn.get('table'):
+                        parts.append(json.dumps(turn['table'], ensure_ascii=False))
+                    parts.extend(t for t in turn['example'] if isinstance(t, str))
+                turns.append(dict(question=turn['question'][:240], answer=' '.join(parts)[:400]))
     selection = selection.strip()
     context = context.strip()[:1800] if isinstance(context, str) else ''
-    excerpts = _excerpts(texts, page, question, selection, turns, context, sections)
+    excerpts = _excerpts(texts, page, question, selection, turns, context, sections, formula)
     if not excerpts and not selection:
         raise ValueError('还没有识别出文字，请先识别需要阅读的页面。')
     payload = dict(title=title[:240], current_page=page, question=question.strip(),
@@ -198,7 +237,11 @@ def answer(title, texts, page, question, selection='', history=None, context='',
         sentence = _original(_normalize(context), excerpts[0]['text'])
         if sentence:
             payload['selected_sentence'] = sentence
-    for prompt in (GUIDE, GUIDE + ' 上次标注有误。逐字复制证据，按原文片段核对页码。'):
+    guide = GUIDE
+    if formula:
+        payload['formula'] = True
+        guide += FORMULA_GUIDE
+    for prompt in (guide, guide + ' 上次标注有误。逐字复制证据，按原文片段核对页码。'):
         try:
             raw = study.ask(prompt, payload, False)['result']
         except requests.RequestException as exc:

@@ -46,6 +46,58 @@ class Memory(unittest.TestCase):
             p['review_log'] = [json.loads(e[0]) for e in c.execute('SELECT event FROM vocab_log ORDER BY seq')]
             return p
 
+    def test_personal_window_ignores_imported_book_and_modes(self):
+        old = dict(book='cet6-dg', study_mode='choice', memory_mode='simple')
+        self.progress.update(old)
+        self.progress['study_records']['cet6-dg'] = dict(cursor=17)
+        save(self.legacy,self.progress)
+        original = self.legacy.read_bytes()
+        with patch.object(m.catalogue,'load',side_effect=AssertionError('Unexpected textbook load')):
+            status = request(scope='personal')
+            self.assertEqual((status['book']['id'],status['mode'],status['memory_mode']),
+                             (m.PERSONAL,'brush','fsrs'))
+            self.assertEqual(request('browse',scope='personal',book='cet6-dg')['total'],3)
+            card = request('next',scope='personal')['card']
+            self.assertEqual(card['mode'],'brush')
+            done = request('answer',scope='personal',token=card['token'],feedback='known')
+            p = self.stored()
+            event = p['review_log'][-1]
+            self.assertEqual(event['book_id'],m.PERSONAL)
+            self.assertEqual(event['state_after']['memory_mode'],'fsrs')
+            self.assertEqual({k:p[k] for k in old},old)
+            self.assertEqual(p['study_records']['cet6-dg'],dict(cursor=17))
+            request('undo',scope='personal',review_id=done['result']['review_id'],revision=done['revision'])
+        self.assertEqual(self.legacy.read_bytes(),original)
+        self.assertEqual(self.stored()['states'],{})
+
+    def test_personal_order_changes_only_after_a_real_answer(self):
+        words = self.words + [dict(word='cloud',meaning='云')]
+        save(self.book,dict(schema=1,words=words))
+        for word in ('model','attention'):
+            state,_=sch.apply_rating(sch.new_state(),sch.Rating.Good,time.time()-864000,memory_mode='fsrs')
+            self.progress['states']['linguaclip:'+word]=state
+        save(self.legacy,self.progress)
+        for order,expected in [('mixed',['review','new','review','new']),
+                               ('review_first',['review','review','new','new']),
+                               ('new_first',['new','new','review','review'])]:
+            with self.subTest(order=order), patch.object(m,'DB',m.DB.with_name(order+'.sqlite')):
+                config=request(scope='personal')['preferences']
+                self.assertEqual(config,m.REVIEW_DEFAULTS)
+                initial=self.stored()['states']
+                settings=dict(config,study_order=order,memory_mode='simple',auto_hide=False)
+                request('preferences',scope='personal',**settings)
+                with self.assertRaises(ValueError):
+                    request('preferences',scope='personal',**config)
+                self.assertEqual(self.stored()['states'],initial)
+                for kind in expected:
+                    card=request('next',scope='personal')['card']
+                    self.assertEqual(card['kind'],kind)
+                    self.assertEqual(card['token'],request('next',scope='personal')['card']['token'])
+                    request('answer',scope='personal',token=card['token'],feedback='known')
+                    self.assertEqual(self.stored()['states'][card['key']]['memory_mode'],'simple')
+                self.assertIsNone(request('next',scope='personal')['card'])
+                self.assertEqual(self.stored()['memory_mode'],'fsrs')
+
     def test_lossless_one_time_import(self):
         state,_ = sch.apply_rating(sch.new_state(),sch.Rating.Good,time.time()-86400,memory_mode='fsrs')
         key = 'linguaclip:model'
@@ -209,6 +261,130 @@ class Memory(unittest.TestCase):
         b = request('answer',token=request('next')['card']['token'],choice=None)
         self.assertEqual(b['result']['feedback'],'unknown')
         self.assertEqual(self.stored()['review_log'][-1]['response_source'],'explicit_unknown')
+
+    def _polysemy(self):
+        word = dict(word='novel',meaning='adj.新颖的；n.小说',senses=[
+            dict(pos='adj.',meaning='新颖的',contexts=[
+                dict(media_id='article',text='We tested a novel idea.',video='新颖的'),
+                dict(media_id='film',text='This is a novel use.')]),
+            dict(pos='n.',meaning='小说',contexts=[
+                dict(media_id='pdf-1',text='The novel ideas inspired two novels.',raw='novels'),
+                dict(media_id='article',text='Her novel idea became a novel.',occurrence=2)])])
+        save(self.book,dict(schema=1,words=[word]))
+
+    def test_rotate_context_after_effective_review_only(self):
+        self._polysemy()
+        current = request('next')['card']
+        self.assertEqual(current['cue'],dict(text='We tested a novel idea.',raw='novel',occurrence=1))
+        first = request('answer',token=current['token'],feedback='known')
+        self.assertEqual(first['result']['focus']['meaning'],'adj. 新颖的')
+        fixed = request('correct',review_id=first['result']['review_id'],revision=first['revision'])
+        self.assertEqual(fixed['result']['focus'],first['result']['focus'])
+        back = request('undo',review_id=fixed['result']['review_id'],revision=fixed['revision'])
+        self.assertEqual(back['card']['cue'],current['cue'])
+        moment = time.time()
+        for raw,hit,meaning in [('novel',1,'新颖的'),('novels',1,'小说'),('novel',1,'新颖的'),('novel',2,'小说')]:
+            with patch.object(time,'time',return_value=moment):
+                card = request('next')['card']
+                self.assertEqual((card['cue']['raw'],card['cue']['occurrence']),(raw,hit))
+                self.assertEqual(card,request('next')['card'])
+                grade = request('answer',token=card['token'],feedback='unknown')['result']
+                self.assertEqual(grade['focus']['cue'],card['cue'])
+                self.assertIn(meaning,grade['focus']['meaning'])
+                moment = grade['due']+1
+
+    def test_personal_review_uses_all_meanings(self):
+        self._polysemy()
+        # Upgrade an unanswered prompt issued in the old context-review mode.
+        old = request('next')['card']
+        self.assertIn('cue', old)
+        card = request('next', scope='personal')['card']
+        self.assertNotIn('cue', card)
+        self.assertEqual(card['study_label'], '新词')
+        self.assertNotEqual(old['token'], card['token'])
+        done = request('answer', scope='personal', token=card['token'], feedback='known')
+        result = done['result']
+        self.assertEqual(result['study_label'], card['study_label'])
+        self.assertEqual(result['due'], self.stored()['states']['linguaclip:novel']['due'])
+        self.assertIn('新颖的', result['meaning'])
+        self.assertIn('小说', result['meaning'])
+        self.assertNotIn('focus', result)
+        self.assertNotIn('focus', self.stored()['review_log'][-1])
+        self.assertEqual(len(result['senses']), 2)
+        undone = request('undo', scope='personal', review_id=result['review_id'], revision=done['revision'])
+        self.assertNotIn('cue', undone['card'])
+        self.assertEqual(self.stored()['states'], {})
+
+    def test_choice_uses_target_sense_only(self):
+        self._polysemy()
+        request('settings',revision=request()['revision'],mode='choice')
+        c = request('next')['card']
+        self.assertNotIn('focus',c)
+        self.assertEqual(set(c['cue']),{'text','raw','occurrence'})
+        self.assertNotIn('小说',str(c))
+        self.assertEqual(str(c).count('新颖的'),1)
+        got = request('answer',token=c['token'],choice=c['options'].index('adj. 新颖的'))['result']
+        self.assertEqual(got['feedback'],'known')
+        self.assertEqual(got['focus']['cue'],c['cue'])
+
+    def test_source_practice_never_touches_the_waiting_card(self):
+        self._polysemy()
+        current = request('next')
+        before = self.stored()
+        self.assertEqual(request('sourceWords',id='article',count_only=True),dict(rows=[],total=1))
+        self.assertEqual(request('sourceWords',id='missing')['total'],0)
+        self.assertEqual(request('sourceWords',id='article')['rows'][0]['meaning'],'adj. 新颖的')
+        other = request('sourceWords',id='article',turn=1)['rows'][0]
+        self.assertEqual((other['meaning'],other['cue']['occurrence']),('n. 小说',2))
+        self.assertNotIn('小说',str(request('sourceWords',id='film')))
+        self.assertEqual(request('sourceWords',id='pdf-1')['rows'][0]['cue']['raw'],'novels')
+        self.assertEqual(before,self.stored())
+        self.assertEqual(current,request('next'))
+
+    def test_legacy_spelling_and_missing_or_bilingual_context(self):
+        self.assertEqual(m._cue('build',dict(text='We built an agent.'))['raw'],'built')
+        for text in ('novel','A new idea.','A novel idea. 新颖的',''):
+            self.assertIsNone(m._cue('novel',dict(text=text)))
+        self.assertNotIn('cue',request('next')['card'])  # One sense keeps the fast card.
+
+    def test_ambiguous_occurrence_is_not_a_single_answer_prompt(self):
+        example = dict(text='A bank by the river.',media_id='film',raw='bank')
+        save(self.book,dict(schema=1,words=[dict(word='bank',meaning='银行；河岸',senses=[
+            dict(meaning='银行',contexts=[example]),dict(meaning='河岸',contexts=[example])])]))
+        self.assertNotIn('cue',request('next')['card'])
+        self.assertEqual(request('sourceWords',id='film')['total'],0)
+
+    def test_legacy_subtitle_recovery_reads_only_matching_cached_sentences(self):
+        root = m.DB.parent
+        library = root/'catalogue.db'
+        sub = root/'sample.srt'
+        sub.write_text('1\n00:00:01,000 --> 00:00:03,000\nWe mimic neurons in\n\n'
+                       '2\n00:00:03,000 --> 00:00:04,000\nsoftware. It works.\n',encoding='utf8')
+        key = 'a'*24
+        with closing(sqlite3.connect(library)) as c,c:
+            c.execute('CREATE TABLE items(id TEXT PRIMARY KEY,data TEXT)')
+            m.lib.upsert(c,dict(id=key,sub=str(sub)))
+        save(self.book,dict(schema=1,words=[
+            dict(word='mimic',meaning='模仿',media_id=key,text='We mimic neurons in'),
+            dict(word='work',meaning='生效',media_id=key,text='software. It works.')]))
+        original = self.book.read_bytes()
+        with patch.object(m.lib,'DB',library),patch.object(m.sentences,'CACHE',root), \
+                patch.object(m.sentences,'build',side_effect=AssertionError('no audio alignment')):
+            self.assertEqual(request('sourceWords',id=key)['total'],0)
+            cached = m.sentences._cache_path(list(m.sentences.cues(sub)),None)
+            save(cached,dict(rows=[[1,3.4,'We mimic neurons in software.'],[3.4,4,'It works.']]))
+            saved_at = cached.stat().st_mtime_ns
+            result = request('sourceWords',id=key)
+            self.assertEqual([row['cue']['text'] for row in result['rows']],['We mimic neurons in software.','It works.'])
+            card = request('next')['card']
+            self.assertNotIn('cue',card)
+            answer = request('answer',token=card['token'],feedback='known')['result']
+            self.assertEqual(answer['focus']['cue']['text'],'We mimic neurons in software.')
+            self.assertEqual(answer['senses'][0]['contexts'][0]['text'],'We mimic neurons in')
+            self.assertEqual(saved_at,cached.stat().st_mtime_ns)
+            save(cached,dict(rows=[[1,4,'We mimic neurons in software.'],[5,8,'We mimic neurons in hardware.']]))
+            self.assertEqual(request('sourceWords',id=key)['total'],0)
+        self.assertEqual(self.book.read_bytes(),original)
 
     def test_full_catalogue_and_switching_preserve_per_book_queues(self):
         personal = request('next')

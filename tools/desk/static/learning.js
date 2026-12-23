@@ -1,12 +1,55 @@
 'use strict'
+// Mark only the lemma and spellings explicitly saved by the learner. Seeing
+// another occurrence never creates an example or implies a particular sense.
+let markedBook=null,collectedForms=new Set()
+function markCollected(host){
+ if(!host||!db?.words)return
+ if(markedBook!==db.words){
+  markedBook=db.words
+  collectedForms=new Set()
+  for(const w of markedBook){
+   if(w.word)collectedForms.add(w.word.toLowerCase())
+   for(const s of w.senses||[])for(const c of s.contexts||[]){
+    if(c.raw)collectedForms.add(c.raw.toLowerCase())
+   }
+  }
+ }
+ for(const token of host.querySelectorAll('.term,.readLine .readWord,.pdfWords [data-w]')){
+  const spelling=token.textContent.toLowerCase().replace(/^[^a-z]+|[^a-z]+$/g,'')
+  token.classList.toggle('sbCollected',collectedForms.has(spelling))
+ }
+}
+function sourcePracticeButton(id,label='本篇'){
+ return '<button type="button" hidden data-act="practiceWords" data-id="'+esc(id)+'" data-scope="'+label+'" class="sourcePractice soft" title="临时练习，不改变复习排期"></button>'
+}
+let sourcePracticeSeq=0
+window.refreshSourcePractice=async function(){
+ const seq=++sourcePracticeSeq
+ markCollected(document)
+ if(!window.sourceWordCount)return
+ const targets=[...document.querySelectorAll('#content .sourcePractice, dialog[open] .sourcePractice')]
+ for(const id of new Set(targets.map(b=>b.dataset.id))){
+  try{
+   const count=await window.sourceWordCount(id)
+   if(seq!==sourcePracticeSeq)return
+   for(const b of targets)if(b.isConnected&&b.dataset.id===id){
+    b.hidden=!count
+    b.textContent='只练'+b.dataset.scope+' '+count+' 个词'
+   }
+  }catch(e){console.warn('暂时无法读取本篇生词数量',e.message)}
+ }
+}
 // Shared selection tools for study prompts, answers, examples and evidence.
-window.shibeiStudyText=function(host,source={}){
+window.shibeiStudyText=function(host,source={},fragments=null){
  if(!host)return
  const text=host.textContent.trim()
  if(!text||!/[a-z]/i.test(text))return
  const id=source.id||'practice'
  host.classList.add('learnText')
- host.innerHTML=readingWords(text)
+ // Keep highlighted grammar spans intact and count repeated words across the whole sentence.
+ if(fragments){
+  for(const node of fragments)node.innerHTML=readingWords(node.textContent)
+ }else host.innerHTML=readingWords(text)
  function show(anchor,word,quote){
   if(!quote)return
   ;(host.closest('dialog')?.querySelector('audio,video')||$('#player'))?.pause()

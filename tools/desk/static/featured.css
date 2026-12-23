@@ -14,8 +14,20 @@
 .mediaMark img{width:100%;height:100%;object-fit:cover}
 .settingsLinks{display:grid;gap:6px}
 .settingsLinks button{justify-content:start;padding:12px;background:#f6f8fd}
-.foldNote{color:var(--muted);margin:18px 0}
-.foldNote summary{cursor:pointer;width:max-content;margin:0 0 12px}
+.llmSettings{display:grid;gap:13px}
+.llmSettings [hidden]{display:none!important}
+.llmEnable{display:flex;align-items:center;justify-content:space-between;background:#f6f8fd;border-radius:10px;padding:11px 13px}
+.llmSettings .llmCheck,.llmSettings .llmThinking{flex-direction:row;align-items:center;gap:7px}
+.llmSettings input[type=checkbox]{width:17px;height:17px;margin:0;accent-color:var(--blue)}
+.llmOptions{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:16px}
+.llmOptions .llmThinking{min-height:39px}
+.llmThinking:has(input:disabled){opacity:.55}
+.llmHint{color:var(--muted);font-size:12px}
+.llmConnect{gap:8px}
+.llmConnect .llmResult{font-size:13px;color:var(--muted);flex:1;min-width:0;overflow-wrap:anywhere}
+.llmConnect .llmResult.ok{color:#207c66}
+.llmConnect .llmResult.bad{color:#b24537}
+.llmConnect #resetLLM{padding:5px}
 .study.solo{display:block;max-width:960px;margin:auto}
 #storyReader{scroll-margin-top:16px}
 .storyText.panel{padding:28px clamp(18px,5vw,72px)}

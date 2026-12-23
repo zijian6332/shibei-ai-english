@@ -168,14 +168,14 @@ def _copy(item, deck, reason):
     return deck, reason
 
 
-def _rank(choices, less):
+def _rank(choices, less, size=SIZE):
     result=[]
     sources, topics=Counter(),Counter()
     def weight(row):
         source=row['source'].casefold()
         topic=row['topic']
         return row['_rank'] - 14*sources[source] - 9*topics[topic] - (22 if topic in less else 0)
-    while choices and len(result)<SIZE:
+    while choices and len(result)<size:
         best=max(choices,key=weight)
         choices.remove(best)
         sources[best['source'].casefold()]+=1
@@ -266,8 +266,8 @@ def _backup(pool):
     return out
 
 
-def edit(today,candidates,history,less):
-    """Choose up to six from public, date-descending articles. Never writes the newspaper."""
+def edit(today,candidates,history,less,size=SIZE):
+    """Choose up to size from public, date-descending articles. Never writes the newspaper."""
     history=[h for h in history if _public(h)]
     pool=_pool(today,candidates,history)
     if not pool:
@@ -277,4 +277,4 @@ def edit(today,candidates,history,less):
     except (ValueError,TypeError,KeyError,AttributeError,IndexError,OSError) as exc:
         logging.warning('English newspaper editor unavailable: %s',type(exc).__name__)
         choices=_backup(pool)
-    return _rank(choices,set(less))
+    return _rank(choices,set(less),size)

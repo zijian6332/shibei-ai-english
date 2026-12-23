@@ -49,7 +49,8 @@ def exercise(lesson,focus):
         tip=u.get('tip','')
         if tip.startswith('修饰 ') or tip.startswith('修饰“'):
             tip=''
-        return dict(focus=i,end=u.get('groupEnd',i),answer=target,
+        summary=f'{name}修饰 {head}' if len(head)<=18 else f'{name}修饰绿色部分'
+        return dict(focus=i,end=u.get('groupEnd',i),answer=target,summary=summary,
             question='蓝色部分修饰什么？',
             hint=f'这是{name}。往{"前" if target<i else "后"}找，它补充说明了什么？',
             why=f'这个{name}修饰 “{head}”。'+tip)
@@ -60,6 +61,7 @@ def exercise(lesson,focus):
             hint={'主语':'这句话在说谁，或者什么事？','谓语':'主语做了什么？先跳过修饰语。','宾语':'动作指向谁或什么？',
                   '表语':'哪一部分说明主语的身份或状态？','系动词':'哪个词把主语和它的身份或状态连起来？'}[label]
             return dict(focus=-1,end=-1,answer=i,question=f'哪一部分是主句的{label}？',hint=hint,
+                        summary=f'绿色部分是主句的{label}',
                         why=f'“{units[i]["t"]}” 是主句的{label}。'+units[i]['tip'])
     return None
 
@@ -176,15 +178,30 @@ def dispatch(d,item=None):
     op=d['op']
     if op in ('prepare','pattern'):
         return prepare(d)
-    mode=memory.dispatch({'op':'status'})['memory_mode'] if op in ('answer','correct') else None
+    mode='fsrs' if d.get('scope')=='personal' else (
+        memory.dispatch({'op':'status'})['memory_mode'] if op in ('answer','correct') else None)
     with db() as c:
         if op=='save':
             return save(c,d,item)
         if op in ('answer','correct','undo'):
             return grade(c,d,mode)
         if op=='browse':
-            rows=c.execute('SELECT * FROM sentence_cards ORDER BY created DESC')
-            return dict(rows=[dict(key=r['id'],src=json.loads(r['src']),text=r['text'],due=r['due']) for r in rows])
+            query=d.get('q','')
+            limit,offset=d.get('limit'),d.get('offset',0)
+            if (not isinstance(query,str) or type(offset)!=int or offset<0
+                    or limit is not None and (type(limit)!=int or not 1<=limit<=100)):
+                raise ValueError('请检查查询条件。')
+            where=" WHERE instr(lower(text),lower(?)) OR instr(lower(json_extract(src,'$.title')),lower(?))"
+            args=(query.strip(),query.strip())
+            total=c.execute('SELECT count(*) FROM sentence_cards').fetchone()[0]
+            matched=c.execute('SELECT count(*) FROM sentence_cards'+where,args).fetchone()[0] if query else total
+            rows=c.execute('SELECT id,src,text,due FROM sentence_cards'+where+
+                           ' ORDER BY created DESC,id LIMIT ? OFFSET ?',(*args,limit or -1,offset))
+            return dict(total=total,matched=matched,rows=[
+                dict(key=r['id'],src=json.loads(r['src']),text=r['text'],due=r['due']) for r in rows])
+        if op=='lesson':
+            row=c.execute('SELECT lesson FROM sentence_cards WHERE id=?',(d.get('key'),)).fetchone()
+            return dict(result=json.loads(row['lesson']) if row and row['lesson'] else None)
         if op in ('next','status'):
             now=time.time()
             stats=dict(c.execute('''SELECT count(*) AS total, count(*) FILTER(WHERE due<=? OR due IS NULL) AS due,

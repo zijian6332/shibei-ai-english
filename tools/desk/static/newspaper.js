@@ -36,7 +36,7 @@ function dailyStory(origin=null){
  const host=document.createElement('section')
  host.id='frontStory'
  content.replaceChildren(host)
- let issue=null,seq=0,articleId='',position=0,making=false,menu=null
+ let issue=null,seq=0,articleId='',position=0,menu=null
  const translated=new Set()
  const active=n=>host.isConnected&&n===seq
  const current=()=>issue&&issue.day===issue.today
@@ -58,11 +58,6 @@ function dailyStory(origin=null){
   }
   if(host.querySelector('#newsArchive')){if(issue)paint(true);else request('front');return true}
   return false
- }
- function navButtons(){
-  const next=issue.has_next?'下一版':current()?'再来一版':''
-  return (issue.number>1?pressButton('prev','上一版','chevron-left','outline'):'')+
-   (next?pressButton('next',making?'正在选稿…':next,making?'loader-circle':'arrow-right','primary',making?'disabled':''):'')
  }
  function card(i){
   const s=issue.stories[i],x=byId(s.item),first=i===0
@@ -89,14 +84,16 @@ function dailyStory(origin=null){
   seq++;articleId='';menu=null
   const list=issue.stories
   host.dataset.day=issue.today
+  const briefs=[]
+  for(let start=3;start<list.length;start+=3){
+   briefs.push('<div class="newsBriefs">'+list.slice(start,start+3).map((s,i)=>card(start+i)).join('')+'</div>')
+  }
   host.innerHTML='<div class="newsPaper"><div class="pressTop"><div><h1>The AI <em>Daily</em></h1>'+
    '<div class="newsDate">'+pressDay(issue.day)+'　/　'+pressNumber(issue.number)+'　/　'+list.length+' STORIES</div></div>'+
-   '<div class="row">'+pressButton('quiz','阅读理解','list-checks','soft')+(!current()||issue.number>1?front():'')+tools()+navButtons()+'</div></div>'+
+   '<div class="row">'+(!current()||issue.number!==1?front():'')+tools()+'</div></div>'+
    '<div class="newsFlash" role="status" hidden></div>'+
    '<div class="newsLead'+(list.length===1?' single':'')+'">'+card(0)+(list.length>1?'<div class="newsRail">'+list.slice(1,3).map((s,i)=>card(i+1)).join('')+'</div>':'')+'</div>'+
-   (list.length>3?'<div class="newsBriefs">'+list.slice(3).map((s,i)=>card(i+3)).join('')+'</div>':'')+
-   '<div class="newsFoot"><small>'+icon('check-check')+' 本版已保存　·　已打开 '+issue.opened.length+' / '+list.length+
-   (list.some(s=>!s.ai)?'　·　含本地排序，AI 选稿暂不可用':'')+'</small><small class="pressTip">点词查义，划句分析，点 Read 读原文</small><div class="row">'+navButtons()+'</div></div></div>'
+   briefs.join('')+'</div>'
   attachReadingTools(host,host.querySelector('.newsPaper'),frag=>{
    const story=list[+frag.closest('.pressStory').dataset.index],index=+frag.dataset.i
    return {row:index===0?story.title:story.deck,
@@ -112,38 +109,25 @@ function dailyStory(origin=null){
   box.textContent=message;box.hidden=false
  }
  async function request(op, params={}){
-  const next=op==='next'
-  if(next&&making)return
   const token=++seq
   closeMenu()
-  if(next){
-   making=true
-   host.querySelectorAll('[data-news=next]').forEach(el=>{el.disabled=true;el.textContent='正在选稿…'})
-   flash('正在挑选不同的新闻，本版已保存。')
-  }else{
-   making=false
-   host.innerHTML='<div class="newsPaper pressLoading"><h1>The AI <em>Daily</em></h1><div class="row">'+icon('newspaper')+(op==='front'?'正在准备今天的英文报纸…':'正在翻页…')+'</div>'+tools()+'</div>'
-   icons()
-  }
+  host.innerHTML='<div class="newsPaper pressLoading"><h1>The AI <em>Daily</em></h1><div class="row">'+icon('newspaper')+(op==='front'?'正在准备今天的英文报纸…':'正在翻页…')+'</div>'+tools()+'</div>'
+  icons()
   try{
    const data=await newsAPI(op,params)
    if(!active(token))return
    if(!data.stories.length){
-    if(next){making=false;paint();flash('最近的报道里暂时没有更多合适的内容。你可以刷新订阅，或翻看往期。');return}
     host.dataset.day=data.today
     host.innerHTML='<div class="panel blank">近期暂无新稿。刷新订阅后再来看看。<div class="row">'+tools()+pressButton('today','重新选稿','refresh-cw','soft')+'</div></div>'
     icons();return
    }
    if(data.stories.some(s=>!byId(s.item)))await load()
    if(!active(token))return
-   issue=data;making=false;position=0;paint()
+   issue=data;position=0;paint()
   }catch(e){
    if(!active(token))return
-   making=false
    if(issue){paint();flash(e.message);return}
    host.innerHTML='<div class="panel blank">'+esc(e.message)+'<div class="row">'+tools()+pressButton('today','重试','refresh-cw','soft')+'</div></div>';icons()
-  }finally{
-   if(token!==seq&&next)making=false
   }
  }
  async function showArchive(){
@@ -169,7 +153,7 @@ function dailyStory(origin=null){
  async function read(i,legacy='',retry=false){
   const token=++seq
   if(!articleId&&!retry&&!legacy)position=window.scrollY
-  closeMenu();making=false
+  closeMenu()
   const key=legacy||issue.stories[i].item
   articleId=key
   if(!byId(key))await load()
@@ -178,9 +162,7 @@ function dailyStory(origin=null){
   const back=pressButton(legacy?'archive':'back',legacy?'返回往期':'返回本版','arrow-left','outline')
   if(!x){host.innerHTML=back+'<p>资料已移除。</p>';icons();return}
   const story=legacy?null:issue.stories[i]
-  host.innerHTML='<div class="newsReader" data-place="'+i+'" data-legacy="'+esc(legacy)+'"><div class="row newsActions">'+back+
-   '<div class="space"></div>'+star(x)+btn('open','external-link','来源原文',key,'outline')+printButton(x)+
-   btn('storyDone','check',x.done?'已完成':'标为完成',key,'soft')+'</div>'+
+  host.innerHTML='<div class="newsReader" data-place="'+i+'" data-legacy="'+esc(legacy)+'">'+detailToolbar(back,articleTools(x))+
    '<div class="newsByline">'+esc(story?.source||x.source)+'　·　'+esc(story?.date||x.date)+'</div>'+
    '<h1 lang="en">'+esc(story?.original||x.title)+'</h1><div class="newsWarning"></div>'+
    '<div id="storyReader"><div class="panel blank" role="status">'+(x.sourcefile?'正在打开本地正文…':'正在获取英文原文…')+'</div></div>'+
@@ -193,7 +175,7 @@ function dailyStory(origin=null){
    if(!active(token))return
    if(story&&!issue.opened.includes(key))issue.opened.push(key)
    if(result.article.label!=='英文正文'){
-    warn.innerHTML='<div class="newsFlash">暂未获取到全文，以下是'+esc(result.article.label)+'。'+(result.warning?esc(result.warning)+'。':'')+'可打开来源原文阅读。'+pressButton('retry','重试','refresh-cw','link')+'</div>'
+    warn.innerHTML='<div class="newsFlash">暂未获取到全文，以下是'+esc(result.article.label)+'。'+(result.warning?esc(result.warning)+'。':'')+'可在「更多」中打开原文。'+pressButton('retry','重试','refresh-cw','link')+'</div>'
    }else{
     const item=byId(key)
     if(item)Object.assign(item,{sourcefile:true,offline:'正文已缓存',ready:true})
@@ -242,13 +224,13 @@ function dailyStory(origin=null){
    return
   }
   if(action==='back'){paint(true);return}
-  if(action==='archive'){making=false;return showArchive()}
+  if(action==='archive')return showArchive()
   if(action==='legacy')return read(-1,el.dataset.legacy)
   if(action==='today')return request('front')
-  if(action==='quiz')return window.openQuiz({unit:'press',day:issue.day,number:issue.number,title:'The AI Daily'})
-  if(action==='page')return request('get',{day:el.dataset.day,number:+el.dataset.number})
-  if(action==='prev')return request('get',{day:issue.day,number:issue.number-1})
-  if(action==='next')return issue.has_next?request('get',{day:issue.day,number:issue.number+1}):request('next',{day:issue.day,number:issue.number})
+  if(action==='page'){
+   if(el.getAttribute('aria-current')==='page')return
+   return request('get',{day:el.dataset.day,number:+el.dataset.number})
+  }
   if(action==='original')return api('open',{id:s.item})
   if(action==='chinese'){
    if(translated.has(s.item))translated.delete(s.item);else translated.add(s.item)

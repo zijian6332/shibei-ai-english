@@ -17,6 +17,7 @@ import xml.etree.ElementTree as ET
 from urllib.parse import quote
 
 import requests
+import llm_config
 
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = ROOT / "config" / "daily.json"
@@ -96,17 +97,17 @@ def rank(items: list[dict], cfg: dict):
         "Vocabulary is 3 useful expressions. Prefer an accessible starting point and label hard materials. "
         "Use IDs exactly as given. Do not add IDs. Return only JSON."
     )
-    key = os.getenv(cfg["ai"]["key_env"])
-    if not key or not cfg["ai"].get("enabled"):
-        return {}
     try:
+        ai, key = llm_config.current(ROOT, cfg["ai"])
+        if not llm_config.available(ai,key):
+            return {}
         response = requests.post(
-            cfg["ai"]["endpoint"],
-            headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-            json={"model": cfg["ai"]["model"],
+            ai["endpoint"],
+            headers={**llm_config.headers(key), "Content-Type": "application/json"},
+            json={"model": ai["model"],
                   "messages": [{"role": "system", "content": instructions},
                                {"role": "user", "content": json.dumps(public_items, ensure_ascii=False)}],
-                  "response_format": {"type": "json_object"}, "thinking": {"type": "disabled"},
+                  "response_format": {"type": "json_object"}, **llm_config.thinking(ai),
                   "max_tokens": 2200, "temperature": 0.3},
             timeout=TIMEOUT,
         )

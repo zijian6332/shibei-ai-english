@@ -13,6 +13,30 @@ class PaperTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.path = Path(temp.name) / "test.pdf"
 
+    def test_formula_script_indices_and_original_crop(self):
+        with pdf.open() as doc:
+            pg=doc.new_page()
+            pg.insert_text((72,55),'Prose with 65.6% and 6,858 examples.',fontsize=12)
+            for x,y,t,size in [(75,90,"x",12),(81,92,"i",8),(88,90,"= y",12),(105,86,"2",8)]:
+                pg.insert_text((x,y),t,fontsize=size)
+            pg.insert_text((72,120),'We measure x = y in this example.',fontsize=12)
+            doc.save(self.path)
+        data = papers.page_data(self.path,1)
+        display,inline = data['formulas']
+        self.assertTrue(display['display'])
+        self.assertEqual(display['tex'],'x_{i} = y^{2}')
+        self.assertFalse(inline['display'])
+        self.assertEqual(inline['tex'],'x = y')
+        text = papers.full_text(self.path)[0]
+        self.assertIn('x_i = y^2',text)
+        self.assertIn('65.6% and 6,858',text)
+        img = pdf.Pixmap(papers.render(self.path,1,display['from']))
+        self.assertLess(img.width,400)
+        self.assertGreater(img.width,img.height)
+        self.assertLess(min(img.samples),40)
+        with self.assertRaises(ValueError):
+            papers.render(self.path,1,display['from']+1)
+
     def test_columns_ink_order_and_breaks(self):
         with pdf.open() as doc:
             page = doc.new_page(width=600, height=800)
@@ -28,6 +52,7 @@ class PaperTest(unittest.TestCase):
             doc.save(self.path)
         original = self.path.read_bytes()
         self.assertEqual(papers.inspect_pdf(self.path), {"title":"Test paper", "pages":2})
+        self.assertEqual(papers.page_sizes(self.path), [(600,800),(800,600)])
         first, second = papers.full_text(self.path)
         self.assertIn("A centered title", first)
         self.assertIn("First learn a long embedding across lines.", first)

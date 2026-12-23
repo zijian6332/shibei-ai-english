@@ -40,7 +40,7 @@ function annotateArrow(card){
  svg.innerHTML='<defs><marker id="scArrowTip" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0 0 L10 5 L0 10 L2 5 Z" fill="#b65b12"/></marker></defs><path class="shaft" d="'+path+'" fill="none" stroke="#b65b12" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#scArrowTip)"/>'
 }
 
-function caption(node,aim){
+function caption(node,aim,format){
  // Highlight original substrings only. Never run replacements on generated HTML.
  const t=node.t, spans=[]
  let at=0
@@ -57,17 +57,17 @@ function caption(node,aim){
  at=0
  let s=''
  for(const [i,j,cls] of spans){
-  s+=esc(t.slice(at,i))+'<span class="'+cls+'">'+esc(t.slice(i,j))+'</span>'
+  s+=format(t.slice(at,i))+'<span class="'+cls+'">'+format(t.slice(i,j))+'</span>'
   at=j
  }
- return '<span lang="en" class="uText'+(aim&&!spans.some(s=>s[2]==='exact aim')?' aim':'')+'">'+s+esc(t.slice(at))+'</span>'
+ return '<span lang="en" class="uText'+(aim&&!spans.some(s=>s[2]==='exact aim')?' aim':'')+'">'+s+format(t.slice(at))+'</span>'
 }
-function diagram(lesson,part){
+function diagram(lesson,part,format){
  const {units,rows,object}=lesson,u=units[part],target=u?.to
  function unit(i){
   const node=units[i],selected=part===i
   const classes=['scUnit',node.t.length<=4?'compactUnit':'',node.main?'essential':'',selected?'selectedUnit':'',selected&&target!=null?'origin':'',u?.groupEnd>part&&i>part&&i<=u.groupEnd?'inScope':'']
-  return '<button type="button" class="'+classes.join(' ')+'" data-unit="'+i+'" aria-pressed="'+selected+'"'+(selected?' aria-describedby="scDetail"':'')+'>'+caption(node,i===target)+'</button>'
+  return '<button type="button" class="'+classes.join(' ')+'" data-unit="'+i+'" aria-pressed="'+selected+'"'+(selected?' aria-describedby="scDetail"':'')+'>'+caption(node,i===target,format)+'</button>'
  }
  const lines=rows.map((row,j)=>'<div class="syntaxLine'+(object&&j===1?' objectGroup':'')+'">'+row.map(unit).join(' ')+'</div>').join(' ')
  let note=''
@@ -81,7 +81,10 @@ function diagram(lesson,part){
  return '<div class="scSyntax" aria-label="点击语块查看句子成分">'+lines+'<svg class="pointer" aria-hidden="true"></svg></div>'+note
 }
 function sentence(host,opts){
- let saved=false,saving=false
+ const format=opts.formatText||esc
+ let saved=!!opts.saved,saving=false
+ let favorite=null,collecting=false,check=0
+ const source={id:opts.id||'practice',text:opts.text,page:opts.page,start:opts.start||0,locator:opts.locator}
  let lesson=null,part=-1,message='',extra='',mode='',pending='',revision=0,closed=false
  const card=document.createElement('div')
  card.className='scSentence'
@@ -90,6 +93,7 @@ function sentence(host,opts){
  resize.observe(card)
  const tool=(action,image,title,label='')=>'<button type="button" data-card-action="'+action+'" aria-label="'+title+'" title="'+title+'">'+icon(image)+label+'</button>'
  function render(){
+  const collectLabel=saved?'已加入句子本':saving?'加入中…':'加入句子本'
   const modeBtn=(key,image,label)=>'<button type="button" class="scMode" data-mode="'+key+'" aria-pressed="'+(mode===key)+'"'+(pending===key?' disabled':'')+'>'+icon(image)+label+'</button>'
   const header='<div class="gramhead">'+(opts.onBack?tool('back','arrow-left','返回单词'):'')+
     (lesson?'<strong>语法分析</strong>':modeBtn('grammar','braces','语法分析'))+
@@ -98,14 +102,27 @@ function sentence(host,opts){
     modeBtn('explain','sparkles',mode==='explain'?'收起讲解':'AI 讲解')+
     '<span class="scSpace"></span>'+(opts.onAsk?tool('ask','message-circle-question','问 AI'):'')+
     tool('close','x','关闭')+'</div>'
-  card.innerHTML=header+'<div class="scBody">'+(lesson?diagram(lesson,part):'<div lang="en" class="scQuote">'+esc(opts.text)+'</div>')+'</div>'+
+  card.innerHTML=header+'<div class="scBody">'+(lesson?diagram(lesson,part,format):'<div lang="en" class="scQuote">'+format(opts.text)+'</div>')+'</div>'+
     (message?'<div class="scMessage" role="status">'+esc(message)+'</div>':'')+
     (extra?'<div class="scTranslation">'+esc(extra)+'</div>':'')+
     '<div class="scPlay">'+(opts.onPlay?tool('play','play','听整句','听整句')+tool('practice','mic','跟读','跟读'):'')+
-    tool('collect',saved?'bookmark-check':'bookmark','收录到句子复习',saved?'已收录':saving?'正在保存':'收录整句')+'</div>'
+    tool('collect',saved?'check':'plus',collectLabel,collectLabel)+
+    (window.PatternShelf?tool('pattern',favorite?'check':'quote',favorite?'编辑收藏的句型':'收藏句型',favorite?'已收藏 · 编辑':collecting?'收藏中…':'收藏句型'):'')+'</div>'
+  const collect=card.querySelector('[data-card-action="collect"]')
+  collect.disabled=saving||saved
+  collect.classList.toggle('saved',saved)
   icons()
   opts.onResize?.()
   annotateArrow(card)
+ }
+ async function checkFavorite(){
+  const seq=++check
+  try{
+   const {row}=await api('patterns',{op:'status',...source})
+   if(closed||seq!==check||collecting||row?.key===favorite?.key)return
+   favorite=row
+   render()
+  }catch{} // The save action still works if this optional check failed.
  }
  async function request(key,cacheOnly=false){
   const seq=++revision
@@ -138,7 +155,7 @@ function sentence(host,opts){
   if(b.dataset.unit!=null){
    const i=+b.dataset.unit
    part=part===i?-1:i
-   card.querySelector('.scBody').innerHTML=diagram(lesson,part)
+   card.querySelector('.scBody').innerHTML=diagram(lesson,part,format)
    opts.onResize?.()
    annotateArrow(card)
    if(e.detail===0)card.querySelector('[data-unit="'+i+'"]').focus({preventScroll:true})
@@ -147,6 +164,19 @@ function sentence(host,opts){
     detail.scrollIntoView({block:'nearest'})
   }else if(b.dataset.mode)request(b.dataset.mode)
   else switch(b.dataset.cardAction){
+   case 'pattern':{
+    if(collecting)return
+    if(favorite){PatternShelf.open(favorite.key);return}
+    ++check;collecting=true;render()
+    try{
+     const result=await api('patterns',{op:'save',...source})
+     favorite=result.row
+     PatternShelf.changed()
+     shinePearl()
+    }catch(err){message=err.message}
+    finally{collecting=false;if(!closed)render()}
+    break
+   }
    case 'collect':{
     if(saving||saved)return
     saving=true;render()
@@ -154,7 +184,7 @@ function sentence(host,opts){
      const result=await api('grammarReview',{op:'save',id:opts.id||'practice',text:opts.text,start:opts.start,
       page:opts.page,locator:opts.locator,focus:part})
      saved=true
-     message=result.existing?'已收录，保留原有复习进度。':result.ready?'已加入句子复习。':'已保存。复习时可再生成语法题。'
+     message=result.existing?'这句话已在句子本中。':'可在「词句收录」的「句子」里查看。'
      window.reviewChanged?.('sentence')
      shinePearl()
     }catch(err){message=err.message}
@@ -170,8 +200,12 @@ function sentence(host,opts){
   }
  })
  render()
+ if(window.PatternShelf){
+  checkFavorite()
+  window.addEventListener('patterns:changed',checkFavorite)
+ }
  request('grammar',!opts.autoAnalyze)
- return {destroy(){closed=true;resize.disconnect();card.remove()}}
+ return {destroy(){closed=true;window.removeEventListener('patterns:changed',checkFavorite);resize.disconnect();card.remove()}}
 }
 function mount(host,opts){
  host.classList.add('studyCardHost')
